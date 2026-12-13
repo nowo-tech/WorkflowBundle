@@ -61,9 +61,9 @@ final class WorkflowUnitOfWorkSubscriberTest extends TestCase
         $subscriber->onRequest(new RequestEvent($kernel, new Request(), HttpKernelInterface::MAIN_REQUEST));
         $subscriber->onTerminateBookkeeping();
         $subscriber->onTerminate();
-        $before = $this->resets;
+        $before = $this->unitResets();
         $this->start($subscriber, $this->event());
-        self::assertSame($before + 1, $this->resets, 'no main request in flight any more: outermost');
+        self::assertSame($before + 1, $this->unitResets(), 'no main request in flight any more: outermost');
     }
 
     #[Test]
@@ -264,5 +264,11 @@ final class WorkflowUnitOfWorkSubscriberTest extends TestCase
         };
 
         return new WorkflowUnitOfWorkSubscriber([$resettable]);
+    }
+
+    /** Read through a method: the counter is changed by the subscriber's callback, which static analysis cannot follow. */
+    private function unitResets(): int
+    {
+        return $this->resets;
     }
 }
