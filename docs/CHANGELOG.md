@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.3.1] - 2026-12-13](#231---2026-12-13)
 - [[2.3.0] - 2026-11-23](#230---2026-11-23)
 - [[2.2.1] - 2026-11-22](#221---2026-11-22)
 - [[2.2.0] - 2026-11-22](#220---2026-11-22)
@@ -68,11 +69,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-13
+
 ### Changed
 
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a
   PHP 8.6 cell and a Symfony 8.2 cell (both stable, no allowed failures).
 - Demo: Symfony 8.2.
+
+[2.3.1]: https://github.com/nowo-tech/WorkflowBundle/releases/tag/v2.3.1
 
 ## [2.3.0] - 2026-11-23
 
