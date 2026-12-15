@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Runtime settings (REQ-RUNTIME-004, 2.4.0)](#runtime-settings-req-runtime-004-240)
 - [To 2.3.1](#to-231)
 - [To 2.3.0](#to-230)
   - [Flow diagram dialogs load on demand](#flow-diagram-dialogs-load-on-demand)
@@ -103,6 +104,20 @@
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
 
 ## Unreleased
+
+### Runtime settings (REQ-RUNTIME-004, 2.4.0)
+
+Nothing is required: without any change `web_ui.list_page_size` comes from the configuration as in 2.3.
+
+To serve it from the database, install `nowo-tech/instance-settings-bundle` `^1.25` and set:
+
+```yaml
+nowo_workflow:
+    runtime_settings:
+        source: instance_settings
+```
+
+The `workflow` section then holds the `list_page_size` field; a field left empty keeps the configured value. To use your own store, alias `Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface` to your service. See [CONFIGURATION](CONFIGURATION.md#runtime-settings-req-runtime-004).
 
 ## To 2.3.1
 

@@ -61,6 +61,7 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.0",
         "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
+        "nowo-tech/instance-settings-bundle": "^1.25",
         "nowo-tech/migrations-kit-bundle": "^2.5",
         "nowo-tech/phpstan-frankenphp": "^1.0",
         "phpstan/extension-installer": "^1.4",
@@ -75,6 +76,7 @@
         "vincentlanglet/twig-cs-fixer": "^4.0"
     },
     "conflict": {
+        "nowo-tech/instance-settings-bundle": "<1.25",
         "nowo-tech/search-kit-bundle": "<1.10"
     },
     "autoload": {
@@ -145,6 +147,7 @@
         "igor": "Run Igor FrankenPHP worker-state audit (REQ-CS-008)"
     },
     "suggest": {
+        "nowo-tech/instance-settings-bundle": "^1.25: serve web_ui.list_page_size from the database (runtime_settings.source: instance_settings, REQ-RUNTIME-004)",
         "nowo-tech/migrations-kit-bundle": "Runs nowo:migrations:check-key-collations, which asserts the declared identity key columns against the live schema (REQ-SEC-006)",
         "nowo-tech/search-kit-bundle": "Since 1.21: the header search groups of workflow requests (SearchKit >= 1.10, PHP >= 8.3).",
         "symfony/flex": "For automatic recipe installation",

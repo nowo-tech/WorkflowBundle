@@ -158,6 +158,7 @@ final class Configuration implements ConfigurationInterface
                     ->end()
                 ->end()
                 ->append($this->webUiNode())
+                ->append($this->runtimeSettingsNode())
                 ->arrayNode('security')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -343,6 +344,26 @@ final class Configuration implements ConfigurationInterface
 
                     return $v;
                 })
+            ->end();
+
+        return $node;
+    }
+
+    /**
+     * 2.4 (REQ-RUNTIME-004): where the runtime settings (web_ui.list_page_size) come from. Env-only: compile-time wiring.
+     */
+    private function runtimeSettingsNode(): ArrayNodeDefinition
+    {
+        $node = (new TreeBuilder('runtime_settings'))->getRootNode();
+        $node
+            ->info('2.4 (REQ-RUNTIME-004): where the runtime settings (web_ui.list_page_size) come from. Env-only: compile-time wiring.')
+            ->addDefaultsIfNotSet()
+            ->children()
+                ->enumNode('source')
+                    ->info('config = the bundle configuration and env, the 2.3 behaviour; instance_settings = the "workflow" section of nowo-tech/instance-settings-bundle over the configuration. A host can also alias WorkflowConfigProviderInterface to its own provider.')
+                    ->values(['config', 'instance_settings'])
+                    ->defaultValue('config')
+                ->end()
             ->end();
 
         return $node;

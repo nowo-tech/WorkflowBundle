@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Anträge
   untitled_request: Antrag
+settings:
+  workflow:
+    label: "Workflow-Einstellungen"
+    intro: "Wie viele Workflow-Definitionen das Dashboard und die Definitionsliste pro Seite zeigen. Leer lassen, um den konfigurierten Wert zu verwenden."
+    list_page_size: "Definitionen pro Seite (1–500)"

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\WorkflowBundle\DependencyInjection;
 
+use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
+use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\UiKitBundle\Theme\ThemeSlots;
 use Nowo\WorkflowBundle\Audit\AfterCommitDispatcher;
 use Nowo\WorkflowBundle\Audit\AuditMiddleware;
@@ -33,6 +35,10 @@ use Nowo\WorkflowBundle\Service\WorkflowDefinitionCatalog;
 use Nowo\WorkflowBundle\Service\WorkflowResolver;
 use Nowo\WorkflowBundle\Service\WorkflowVersioning;
 use Nowo\WorkflowBundle\Service\WorkflowVersionManager;
+use Nowo\WorkflowBundle\Settings\ConfiguredWorkflowConfigProvider;
+use Nowo\WorkflowBundle\Settings\InstanceSettingsWorkflowConfigProvider;
+use Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface;
+use Nowo\WorkflowBundle\Settings\WorkflowRuntimeSettingsSection;
 use Nowo\WorkflowBundle\Tenancy\CloneStructureLock;
 use Nowo\WorkflowBundle\Tenancy\SecurityTokenActorProvider;
 use Nowo\WorkflowBundle\Tenancy\SubjectPinStore;
@@ -43,6 +49,7 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
@@ -51,6 +58,7 @@ use Symfony\Component\DependencyInjection\Reference;
 use function array_key_exists;
 use function class_exists;
 use function in_array;
+use function interface_exists;
 use function is_array;
 use function is_bool;
 use function is_string;
@@ -79,6 +87,14 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
 
     /** Since 1.21: service id prefix of the SearchKit definitions (`nowo_workflow.search_kit.<subject>`). */
     public const SEARCH_KIT_SERVICE_PREFIX = 'nowo_workflow.search_kit.';
+
+    /**
+     * @param string $instanceSettingsInterface InstanceSettings interface to probe (tests pass another one)
+     */
+    public function __construct(
+        private readonly string $instanceSettingsInterface = InstanceSettingsInterface::class,
+    ) {
+    }
 
     /**
      * Prepends Doctrine mappings, translator paths, the asset package and FormKit / UiKit defaults.
@@ -299,6 +315,7 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
         $container->setParameter(Configuration::ALIAS . '.web_ui.default_locale', $webUi['default_locale']);
         $container->setParameter(Configuration::ALIAS . '.web_ui.locales', $webUi['locales']);
 
+        $this->registerConfigProvider($container, $config['runtime_settings']['source']);
         $this->registerTenancy($container, $config);
         $this->registerExactKeyColumns($container);
         $this->registerSearchKit($container, $config['search_kit']);
@@ -514,6 +531,33 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
         $container->register(WorkflowExactKeyColumns::class, WorkflowExactKeyColumns::class)
             ->setArguments([new Reference(TableNamePrefixer::class)])
             ->addTag('nowo_migrations_kit.exact_key_columns');
+    }
+
+    /**
+     * 2.4 (REQ-RUNTIME-004): the settings port. {@see ConfiguredWorkflowConfigProvider} overrides nothing; with
+     * `runtime_settings.source: instance_settings` the Instance Settings provider and its `workflow` section are
+     * registered instead. The alias is set here, so a host alias in its own services wins. The two list controllers ask
+     * the port on every request.
+     */
+    private function registerConfigProvider(ContainerBuilder $container, string $source): void
+    {
+        $container->setDefinition(ConfiguredWorkflowConfigProvider::class, new Definition(ConfiguredWorkflowConfigProvider::class));
+        $default = ConfiguredWorkflowConfigProvider::class;
+        if ($source === 'instance_settings') {
+            if (!interface_exists($this->instanceSettingsInterface)) {
+                throw new InvalidConfigurationException('nowo_workflow.runtime_settings.source is "instance_settings", but nowo-tech/instance-settings-bundle is not installed. Install and enable it, or use source "config".');
+            }
+            $container->setDefinition(InstanceSettingsWorkflowConfigProvider::class, new Definition(InstanceSettingsWorkflowConfigProvider::class, [
+                new Reference(InstanceSettingsInterface::class),
+                new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ]));
+            $container->setDefinition(WorkflowRuntimeSettingsSection::class, (new Definition(WorkflowRuntimeSettingsSection::class))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
+            $default = InstanceSettingsWorkflowConfigProvider::class;
+        }
+        $container->setAlias(WorkflowConfigProviderInterface::class, $default)->setPublic(true);
+        foreach ([DashboardController::class, WorkflowDefinitionController::class] as $controller) {
+            $container->getDefinition($controller)->setArgument('$settings', new Reference(WorkflowConfigProviderInterface::class));
+        }
     }
 
     /**

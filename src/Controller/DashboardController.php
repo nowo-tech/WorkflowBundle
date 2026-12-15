@@ -8,6 +8,7 @@ use Nowo\WorkflowBundle\DependencyInjection\Configuration;
 use Nowo\WorkflowBundle\Http\WorkflowUiTenancy;
 use Nowo\WorkflowBundle\Model\WorkflowUiAction;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
+use Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface;
 use Nowo\WorkflowBundle\View\WorkflowPageFactory;
 use Nowo\WorkflowBundle\View\WorkflowUiScope;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -25,6 +26,8 @@ final class DashboardController extends AbstractController
      * Creates the controller with the definition repository, the page factory, the list page size and the page templates.
      *
      * @param array<string, string> $templates web_ui.templates
+     * @param WorkflowConfigProviderInterface|null $settings 2.4 (REQ-RUNTIME-004): asked on every request for a list page
+     *                                                       size override; null = web_ui.list_page_size only
      */
     public function __construct(
         private readonly WorkflowDefinitionRepository $repository,
@@ -32,6 +35,7 @@ final class DashboardController extends AbstractController
         private readonly int $listPageSize = 20,
         private readonly array $templates = Configuration::DEFAULT_TEMPLATES,
         private readonly WorkflowUiTenancy $tenancy = new WorkflowUiTenancy(),
+        private readonly ?WorkflowConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -43,7 +47,7 @@ final class DashboardController extends AbstractController
     {
         $tenant = $this->tenancy->tenant($request);
         $this->tenancy->denyUnlessAllowed($request, WorkflowUiAction::View, $tenant);
-        $result = $this->repository->paginateByName(1, $this->listPageSize, $tenant, $this->tenancy->enabled());
+        $result = $this->repository->paginateByName(1, $this->settings?->current()->listPageSize ?? $this->listPageSize, $tenant, $this->tenancy->enabled());
 
         return $this->render($this->templates['dashboard'] ?? Configuration::DEFAULT_TEMPLATES['dashboard'], [
             'page'        => $this->pages->dashboard($result['total'], $this->tenancy->enabled() ? $this->repository->countEnabledInScope($tenant, true) : $this->repository->countEnabled()),
