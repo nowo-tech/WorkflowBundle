@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Requests
   untitled_request: Request
+settings:
+  workflow:
+    label: "Workflow settings"
+    intro: "How many workflow definitions the dashboard and the definitions list show per page. Leave the field empty to use the configured value."
+    list_page_size: "Definitions per page (1–500)"

@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Solicitudes
   untitled_request: Solicitud
+settings:
+  workflow:
+    label: "Ajustes de Workflow"
+    intro: "Cuántas definiciones de flujo muestran por página el panel y la lista de definiciones. Deja el campo vacío para usar el valor configurado."
+    list_page_size: "Definiciones por página (1–500)"

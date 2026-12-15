@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Pedidos
   untitled_request: Pedido
+settings:
+  workflow:
+    label: "Definições do Workflow"
+    intro: "Quantas definições de fluxo de trabalho o painel e a lista de definições mostram por página. Deixe o campo vazio para usar o valor configurado."
+    list_page_size: "Definições por página (1–500)"

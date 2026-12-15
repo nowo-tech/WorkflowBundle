@@ -8,6 +8,7 @@
 - [Secrets and cryptography](#secrets-and-cryptography)
 - [Logging](#logging)
 - [Browser JavaScript and CSP](#browser-javascript-and-csp)
+- [Runtime settings (2.4.0, REQ-RUNTIME-004)](#runtime-settings-240-req-runtime-004)
 - [Dependencies and updates](#dependencies-and-updates)
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [Release security checklist (12.4.1)](#release-security-checklist-1241)
@@ -72,6 +73,10 @@ slugs and ids are configuration identifiers, not personal data.
   to the layout it renders).
 - `nowo-workflow.js` exposes no global API; it only reads the vendored `window.TomSelect` constructor on the
   transitions page. See [USAGE.md](USAGE.md#browser-javascript).
+
+## Runtime settings (2.4.0, REQ-RUNTIME-004)
+
+Only `web_ui.list_page_size` (definitions per page on the dashboard and the definitions list) may come from the database (opt-in `runtime_settings.source: instance_settings`, or a host provider). It is a display value, not a secret, a security control or an outbound endpoint, and `WorkflowConfig` clamps it to 1..500, so a stored value can change a page size and nothing else (a stored `0` becomes `1`: it can never switch pagination off). Env-only, never from the database: every other key of the configuration, in particular resource limits and rate limits, access and tenancy controls, encryption and retention settings, wiring and UI values. A store error is logged with the exception class only and the configured value applies.
 
 ## Dependencies and updates
 

@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Richieste
   untitled_request: Richiesta
+settings:
+  workflow:
+    label: "Impostazioni di Workflow"
+    intro: "Quante definizioni di workflow mostrano per pagina la dashboard e l'elenco delle definizioni. Lascia il campo vuoto per usare il valore configurato."
+    list_page_size: "Definizioni per pagina (1–500)"

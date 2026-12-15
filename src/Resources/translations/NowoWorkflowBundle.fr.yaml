@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Demandes
   untitled_request: Demande
+settings:
+  workflow:
+    label: "Réglages de Workflow"
+    intro: "Nombre de définitions de workflow affichées par page dans le tableau de bord et la liste des définitions. Laissez le champ vide pour utiliser la valeur configurée."
+    list_page_size: "Définitions par page (1–500)"

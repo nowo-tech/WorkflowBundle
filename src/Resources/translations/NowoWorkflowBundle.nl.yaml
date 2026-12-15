@@ -296,3 +296,8 @@ search:
   group:
     workflow_requests: Aanvragen
   untitled_request: Aanvraag
+settings:
+  workflow:
+    label: "Workflow-instellingen"
+    intro: "Hoeveel workflowdefinities het dashboard en de definitielijst per pagina tonen. Laat het veld leeg om de geconfigureerde waarde te gebruiken."
+    list_page_size: "Definities per pagina (1–500)"

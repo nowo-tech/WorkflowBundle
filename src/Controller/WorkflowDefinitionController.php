@@ -24,6 +24,7 @@ use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
 use Nowo\WorkflowBundle\Service\DatabaseWorkflowRegistry;
 use Nowo\WorkflowBundle\Service\WorkflowGraphPresenter;
 use Nowo\WorkflowBundle\Service\WorkflowVersioning;
+use Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface;
 use Nowo\WorkflowBundle\View\WorkflowPageFactory;
 use Nowo\WorkflowBundle\View\WorkflowUiScope;
 use Psr\Log\LoggerInterface;
@@ -51,6 +52,8 @@ final class WorkflowDefinitionController extends AbstractController
      * Creates the controller with its persistence, registry, presentation and configuration dependencies and a PSR-3 logger.
      *
      * @param array<string, string> $templates web_ui.templates
+     * @param WorkflowConfigProviderInterface|null $settings 2.4 (REQ-RUNTIME-004): asked on every request for a list page
+     *                                                       size override; null = web_ui.list_page_size only
      */
     public function __construct(
         private readonly WorkflowDefinitionRepository $repository,
@@ -66,6 +69,7 @@ final class WorkflowDefinitionController extends AbstractController
         private readonly WorkflowUiTenancy $tenancy = new WorkflowUiTenancy(),
         private readonly ?WorkflowVersioning $versioning = null,
         private readonly RemoteDialogResponder $dialogs = new RemoteDialogResponder(),
+        private readonly ?WorkflowConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -79,7 +83,7 @@ final class WorkflowDefinitionController extends AbstractController
         $this->tenancy->denyUnlessAllowed($request, WorkflowUiAction::View, $tenant);
         $page = $this->repository->paginateByName(
             $request->query->getInt('page', 1),
-            $this->listPageSize,
+            $this->settings?->current()->listPageSize ?? $this->listPageSize,
             $tenant,
             $this->tenancy->enabled(),
         );

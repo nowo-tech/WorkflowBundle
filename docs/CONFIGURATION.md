@@ -10,6 +10,10 @@
 - [Host layout integration (REQ-UI-003)](#host-layout-integration-req-ui-003)
 - [Protecting the CRUD UI (REQ-UI-002)](#protecting-the-crud-ui-req-ui-002)
 - [Header search (SearchKit, 1.21)](#header-search-searchkit-121)
+- [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
+  - [Served by the port (may come from the database)](#served-by-the-port-may-come-from-the-database)
+  - [Every setting](#every-setting)
+  - [Serving it from the database](#serving-it-from-the-database)
 
 ```yaml
 # config/packages/nowo_workflow.yaml
@@ -70,7 +74,7 @@ nowo_workflow:
 | `web_ui.path_prefix` | `/workflow` | Base path of the UI routes (use it as Symfony `access_control` path prefix). Since 1.15 it may hold route variables, e.g. `/organizations/{uuid}/settings/workflows`: they are passed to the UI tenant resolver and kept in every bundle link. |
 | `web_ui.layout_template` | `null` | Layout the pages extend. `null` = UiKit's `nowo_ui_kit.layouts.admin` (recommended: configure the layout once in UiKit). A custom value must render the UiKit canonical blocks (REQ-UI-003). |
 | `web_ui.templates.<page>` | bundle templates | Per-page template (`dashboard`, `index`, `show`, `new`, `edit`); see [TEMPLATES.md](TEMPLATES.md#per-page-overrides) |
-| `web_ui.list_page_size` | `20` | Definitions per page on the list (and rows of the dashboard card) (REQ-PERF-001). `0` = load all (not recommended in production). Query param `?page=` |
+| `web_ui.list_page_size` | `20` | Definitions per page on the list (and rows of the dashboard card) (REQ-PERF-001). `0` = load all (not recommended in production). Query param `?page=` Since 2.4 it can be served at runtime, see [Runtime settings](#runtime-settings-req-runtime-004). |
 | `web_ui.default_locale` | `en` | Default locale for the UI (applied only to `nowo_workflow_*` routes; host routes keep their locale) |
 | `web_ui.locales` | `en`, `es`, `fr`, `it` | Enabled UI locales (`/locale/{_locale}` accepts exactly these values, any other answers 404; Twig global `nowo_workflow_locales`). |
 | `tenancy.tenant_resolver` | `null` | Since 1.15. Service id implementing `WorkflowTenantResolverInterface`. Setting it turns tenancy on: tenant-scoped definitions, global templates, drafts and published versions, version pins, the tenant isolation guard. See [MULTITENANCY.md](MULTITENANCY.md). |
@@ -318,3 +322,114 @@ event still decides each row): use it only when the application has one tenant.
 
 Switch a group off or reorder it for every provider with SearchKit's own
 `nowo_search_kit.groups.<group>: { enabled: false, priority: 60 }`.
+
+## Runtime settings (REQ-RUNTIME-004)
+
+Since 2.4.0 `web_ui.list_page_size` can be served by one port, `Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface::current(): WorkflowConfig`. The consumer (`DashboardController` and `WorkflowDefinitionController`) asks it on every request, never when the container is built, so a value saved in the database applies to the next request without a cache clear or a worker restart (FrankenPHP worker mode, no kernel reset). `WorkflowConfig` validates every value: a provider is never trusted. The same list is exposed in code as `WorkflowSettings::SETTINGS` / `settings()`, and `WorkflowSettings::runtimeKeys()` lists the keys the port serves; a test keeps the table below in step with the configuration tree (every key is listed).
+
+**Classification (REQ-RUNTIME-004 rule 6).** Only a plain display or business value is DB-capable: `list_page_size` (definitions per page on the dashboard and the definitions list). Everything else is env-only, read when the container is built and never from the database: resource limits, timeouts, rate limits and batch sizes; security controls (access, tenancy, encryption, data integrity or deletion); compile-time wiring (whether a service, listener, route, mapping or class exists, which class or service is used); and the UI values (labels, classes, templates, icons, locales), kept env-only for now. The bundle owns no secret that a database could hold.
+
+### Served by the port (may come from the database)
+
+| Key | Type and range | Default | Secret | Env-only | An invalid value |
+| --- | --- | --- | --- | --- | --- |
+| `list_page_size` (Instance Settings field of the `workflow` section; configuration `web_ui.list_page_size`) | int, 1..500 | the configured value | no | no | clamped (a stored `0` becomes `1`, so a stored value can never switch pagination off); a stored non-integer means no override |
+
+An empty field keeps the configured value. A stored value replaces `web_ui.list_page_size` on every request; a configured `0` or a disabled pagination is never re-enabled or disabled by it where that is a separate env-only switch.
+
+### Every setting
+
+`Env-only` = read when the container is built, never from the database.
+
+| Key | Type | Default | Secret | Env-only | Class and why |
+| --- | --- | --- | --- | --- | --- |
+| `audit.enabled` | bool | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `connection` | string | `default` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `doctrine.entity_manager` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `doctrine.mapping_type` | enum | `attribute` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `doctrine.private_entity_manager` | bool | `true` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `doctrine.register_mapping` | bool | `true` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `guards.max_automatic_transitions` | int | `10` | no | yes | resource limit / timeout / rate limit / batch size |
+| `guards.permission_checker` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `guards.variables_provider` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `runtime.concurrency.default` | enum | `lock` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `runtime.concurrency.retry_after` | int | `1` | no | yes | resource limit / timeout / rate limit / batch size |
+| `runtime.concurrency.workflows` | list | `[]` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `runtime.flush_after_apply` | bool | `false` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.enabled` | bool | `false` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.accept_window_side_channel` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.archived_field` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.excluded_statuses` | list | `[]` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.gate` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.group` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.icon` | string | `tabler:checklist` | no | yes | UI value kept env-only for now (owner question) |
+| `search_kit.subjects.*.id_field` | string | `id` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.label` | string | `search.group.workflow_requests` | no | yes | UI value kept env-only for now (owner question) |
+| `search_kit.subjects.*.label_domain` | string | - | no | yes | UI value kept env-only for now (owner question) |
+| `search_kit.subjects.*.max_candidates` | int | `100` | no | yes | resource limit / timeout / rate limit / batch size |
+| `search_kit.subjects.*.min_length` | int | `0` | no | yes | resource limit / timeout / rate limit / batch size |
+| `search_kit.subjects.*.narrower` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.narrower_max_values` | int | `10000` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.order_field` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.priority` | int | `0` | no | yes | UI value kept env-only for now (owner question) |
+| `search_kit.subjects.*.route` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.route_id_parameter` | string | `id` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.route_parameters` | list | `[]` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.search_text_field` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.see_all_parameters` | list | `[]` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.see_all_route` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.sensitive` | bool | `true` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.single_tenant` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.status_field` | string | `status` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.status_label_domain` | string | - | no | yes | UI value kept env-only for now (owner question) |
+| `search_kit.subjects.*.status_label_prefix` | string | `''` | no | yes | UI value kept env-only for now (owner question) |
+| `search_kit.subjects.*.subject_class` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.tenant_field` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `search_kit.subjects.*.title_field` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `search_kit.subjects.*.title_resolver` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `security.access_checker` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `security.access_roles` | list | `["ROLE_ADMIN"]` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `security.allow_unauthenticated` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `table_prefix` | string | `workflow_` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `tenancy.actor_provider` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.label_domains` | list | `["messages", "workflows"]` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.lock_clone_structure` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.subject_classes` | list | `[]` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.subject_reference_resolver` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.tenant_resolver` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.ui.action_checker` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `tenancy.ui.tenant_resolver` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `web_ui.default_locale` | string | `en` | no | yes | UI value kept env-only for now (owner question) |
+| `web_ui.enabled` | bool | `true` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.layout_template` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.list_page_size` | int | `20` | no | **no** | display / business value (DB-capable) (DB-capable) |
+| `web_ui.locales` | list | `["en", "es", "fr", "it"]` | no | yes | UI value kept env-only for now (owner question) |
+| `web_ui.path_prefix` | string | `/workflow` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.templates.dashboard` | string | `@NowoWorkflowBundle/dashboard/index.html.twig` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.templates.edit` | string | `@NowoWorkflowBundle/workflow_definition/edit.html.twig` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.templates.flow_detail` | string | `@NowoWorkflowBundle/workflow_definition/flow_detail.html.twig` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.templates.index` | string | `@NowoWorkflowBundle/workflow_definition/index.html.twig` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.templates.new` | string | `@NowoWorkflowBundle/workflow_definition/form.html.twig` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `web_ui.templates.show` | string | `@NowoWorkflowBundle/workflow_definition/show.html.twig` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `runtime_settings.source` | enum | `config` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+
+### Serving it from the database
+
+- **Do nothing**: the configuration serves the value, exactly as before.
+- **Instance Settings** (`nowo-tech/instance-settings-bundle` `^1.25` installed and enabled):
+
+  ```yaml
+  nowo_workflow:
+      runtime_settings:
+          source: instance_settings
+  ```
+
+  The `workflow` section appears in the settings admin (translated). A field left empty keeps the configured value; a stored value outside 1..500 is clamped and a non-integer is ignored; a store that cannot be read falls back to the configuration (the warning carries the exception class only). Without the bundle the build fails.
+- **Your own store**: alias the port to your service (no other override is needed):
+
+  ```yaml
+  services:
+      Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface: '@App\Settings\DbWorkflowConfigProvider'
+  ```
+
+  Return a `WorkflowConfig`; it validates the values again. Keep the implementation worker-safe: no memo across requests, or reset it on `kernel.reset`.
