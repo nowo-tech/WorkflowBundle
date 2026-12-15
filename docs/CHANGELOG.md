@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.4.0] - 2026-12-15](#240---2026-12-15)
 - [[2.3.1] - 2026-12-13](#231---2026-12-13)
 - [[2.3.0] - 2026-11-23](#230---2026-11-23)
 - [[2.2.1] - 2026-11-22](#221---2026-11-22)
@@ -69,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-15
+
 ### Added
 
 - Runtime settings through a provider port (REQ-RUNTIME-004): `Nowo\WorkflowBundle\Settings\WorkflowConfigProviderInterface::current(): WorkflowConfig` serves `web_ui.list_page_size`. `DashboardController` and `WorkflowDefinitionController` asks it on every request, so a value saved in the database applies to the next request without a cache clear or a worker restart. `WorkflowConfig` clamps the value to 1..500 (a stored `0` becomes `1`) and ignores a value that is not an integer.
@@ -76,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WorkflowSettings::SETTINGS` / `settings()` / `runtimeKeys()`: every configuration key with its type, default, secret flag, env-only flag and class; docs/CONFIGURATION.md has the full table. Classification: resource limits, rate limits, security controls, wiring and every UI value stay env-only.
 - `conflict` with `nowo-tech/instance-settings-bundle` < 1.25 and a `suggest` entry for it.
 - The consumer takes an optional trailing `?WorkflowConfigProviderInterface $settings` constructor argument; without it the configured value applies as before (no BC break).
+
+[2.4.0]: https://github.com/nowo-tech/WorkflowBundle/releases/tag/v2.4.0
 
 ## [2.3.1] - 2026-12-13
 
