@@ -36,6 +36,10 @@ final class WorkflowExactKeyColumnsTest extends TestCase
             'workflow_subject_pin.subject_ref',
             'workflow_definition_sequence.tenant_key',
             'workflow_definition_sequence.slug',
+            'workflow_timer.tenant_key',
+            'workflow_timer.workflow_slug',
+            'workflow_timer.subject_ref',
+            'workflow_timer.transition_name',
         ], $this->describe(TableNamePrefixer::DEFAULT_PREFIX));
     }
 
@@ -51,6 +55,10 @@ final class WorkflowExactKeyColumnsTest extends TestCase
             'acme_subject_pin.subject_ref',
             'acme_definition_sequence.tenant_key',
             'acme_definition_sequence.slug',
+            'acme_timer.tenant_key',
+            'acme_timer.workflow_slug',
+            'acme_timer.subject_ref',
+            'acme_timer.transition_name',
         ], $this->describe('acme_'));
     }
 

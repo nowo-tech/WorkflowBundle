@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.5.0](#to-250)
 - [To 2.4.0](#to-240)
   - [Runtime settings (REQ-RUNTIME-004, 2.4.0)](#runtime-settings-req-runtime-004-240)
 - [To 2.3.1](#to-231)
@@ -105,6 +106,58 @@
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
 
 ## Unreleased
+
+## To 2.5.0
+
+From **2.4.0**:
+
+```bash
+composer update nowo-tech/workflow-bundle
+```
+
+The bundle requires `symfony/workflow` `^7.4 || ^8.2.2` (CVE-2026-151742): on Symfony 8, Composer updates `symfony/workflow` to 8.2.2 or later. On Symfony 7.4, update to 7.4.27 or later once it is published.
+
+### Schema (required)
+
+2.5.0 adds nullable columns and one table. Generate and run a migration before deploying the code (or run
+`nowo:workflow:sync-schema`):
+
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
+
+- `workflow_definition.structure_locked` (boolean, default false);
+- `workflow_place.metadata` and `workflow_transition.metadata` (JSON, nullable);
+- `workflow_transition.timer_delay` (integer, nullable) and `timer_unit` (string 16, nullable);
+- the new table `workflow_timer` (due timers; unique on tenant, workflow, subject reference and transition; index on
+  the due time). With MySQL / MariaDB, its key columns are listed by `WorkflowExactKeyColumns` (binary collation, as
+  the other key columns, REQ-SEC-006).
+
+No data migration: existing definitions have no metadata, no timer and no per-workflow lock, and behave as in 2.4.
+
+### Conditions: `in` is a keyword
+
+Conditions accept `value in [list]`, `value not in [list]` and `value in list_variable`. A condition that used a
+variable named `in` no longer parses (none of the shipped examples does); rename the variable in the provider and in
+the stored conditions. `nowo:workflow:lint` does not check conditions: search the stored `guard_expression` column for
+` in ` before upgrading if your variables provider exposes such a name.
+
+### Locked clones: labels are editable
+
+With `tenancy.lock_clone_structure: true`, the editor of a tenant copy now lets tenants change the labels (and label
+translation keys) of places and transitions; they were never part of the compared structure. Names, places, sort order,
+transitions and their source / target places stay read-only. The editor also checks the lock when a draft is saved
+(not only on publish): a draft that diverged through host code can no longer be saved from the UI.
+
+### Optional: timed transitions, system actor, metadata, per-workflow lock
+
+All off by default; see [USAGE](USAGE.md#timed-transitions-25) and [MULTITENANCY](MULTITENANCY.md#locked-clones).
+`WorkflowTransitionAppliedEvent` has two new trailing constructor arguments (`systemActor`, `timed`, default false):
+listeners keep working; code that builds the event itself keeps compiling.
+Before turning timers on: workflows with timers must run with `runtime.concurrency` `lock` (default) or `optimistic`
+(timers of a `none` workflow are dropped, `nowo:workflow:lint` lists them); route `RunDueWorkflowTimers` to an
+asynchronous Messenger transport, not `sync://`.
 
 ## To 2.4.0
 

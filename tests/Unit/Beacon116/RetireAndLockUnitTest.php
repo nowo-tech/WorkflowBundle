@@ -13,6 +13,7 @@ use Nowo\WorkflowBundle\Exception\WorkflowStructureLockedException;
 use Nowo\WorkflowBundle\Model\WorkflowTenant;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
 use Nowo\WorkflowBundle\Service\WorkflowVersioning;
+use Nowo\WorkflowBundle\Tenancy\CloneStructureLock;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -85,6 +86,7 @@ final class RetireAndLockUnitTest extends TestCase
         self::assertFalse($versioning->isStructureLocked($this->leave(null)), 'a global definition is never locked');
         self::assertFalse($versioning->isStructureLocked($this->leave(new WorkflowTenant('org-a'))), 'not a clone, no template of that slug');
         self::assertTrue($versioning->isStructureLocked($clone));
+        self::assertFalse((new CloneStructureLock($repository, true))->violates($clone), 'nothing to compare with: the locator keeps it');
 
         $this->expectException(WorkflowStructureLockedException::class);
         $this->expectExceptionMessage('Workflow "leave" is locked to its template: its global template is gone.');

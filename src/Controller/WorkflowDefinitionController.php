@@ -18,6 +18,7 @@ use Nowo\WorkflowBundle\Exception\WorkflowStructureLockedException;
 use Nowo\WorkflowBundle\Form\WorkflowDefinitionFormSection;
 use Nowo\WorkflowBundle\Form\WorkflowDefinitionFormType;
 use Nowo\WorkflowBundle\Http\WorkflowUiTenancy;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\Model\WorkflowTenant;
 use Nowo\WorkflowBundle\Model\WorkflowUiAction;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
@@ -54,6 +55,8 @@ final class WorkflowDefinitionController extends AbstractController
      * @param array<string, string> $templates web_ui.templates
      * @param WorkflowConfigProviderInterface|null $settings 2.4 (REQ-RUNTIME-004): asked on every request for a list page
      *                                                       size override; null = web_ui.list_page_size only
+     * @param WorkflowMetadataSchema $metadataSchema since 2.5: the typed metadata fields of places and transitions
+     * @param bool $timersEnabled since 2.5 (`timers.enabled`): the timer fields of transitions
      */
     public function __construct(
         private readonly WorkflowDefinitionRepository $repository,
@@ -70,6 +73,8 @@ final class WorkflowDefinitionController extends AbstractController
         private readonly ?WorkflowVersioning $versioning = null,
         private readonly RemoteDialogResponder $dialogs = new RemoteDialogResponder(),
         private readonly ?WorkflowConfigProviderInterface $settings = null,
+        private readonly WorkflowMetadataSchema $metadataSchema = new WorkflowMetadataSchema(),
+        private readonly bool $timersEnabled = false,
     ) {
     }
 
@@ -423,18 +428,35 @@ final class WorkflowDefinitionController extends AbstractController
         // locked fields are disabled form fields (Symfony ignores what the browser sends for them) and collections
         // without add / delete; WorkflowVersioning::publish() checks the structure against the template again.
         $locked = $this->tenancy->enabled() && $this->versioning?->isStructureLocked($definition) === true;
+        // Since 2.5: the strict per-workflow lock of the global template (permission, automatic, timer unit and locked
+        // metadata keys read-only too).
+        $strict = $locked && $this->versioning?->isStrictlyLocked($definition) === true;
         $form   = $this->createForm(WorkflowDefinitionFormType::class, $definition, [
             'section'     => $section,
             'guards'      => $this->tenancy->guardFields($definition),
             'slug_locked' => $this->tenancy->enabled(),
             // Audit NO M2: in a tenant scope the runtime binding (type, subject class, marking property) is fixed and
             // place / transition names are identifiers.
-            'binding_locked'   => $tenant instanceof WorkflowTenant,
-            'strict_names'     => $this->tenancy->enabled(),
-            'structure_locked' => $locked,
-            'label_domains'    => $this->tenancy->labelDomains(),
+            'binding_locked'      => $tenant instanceof WorkflowTenant,
+            'strict_names'        => $this->tenancy->enabled(),
+            'structure_locked'    => $locked,
+            'label_domains'       => $this->tenancy->labelDomains(),
+            'strict_lock'         => $strict,
+            'timers'              => $this->timersEnabled,
+            'metadata_schema'     => $this->metadataSchema,
+            'show_structure_lock' => $this->tenancy->enabled() && $definition->getTenantKey() === '',
         ]);
         $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid() && $locked) {
+            // Since 2.5: the lock is enforced on every save of a draft, not only when it is published (a request that
+            // bypasses the read-only fields is refused here, nothing is stored).
+            try {
+                $this->versioning?->assertStructureAllowed($definition);
+            } catch (WorkflowStructureLockedException) {
+                $form->addError(new FormError($this->translator->trans('error.structure_locked', [], WorkflowPageFactory::DOMAIN)));
+            }
+        }
 
         if ($form->isSubmitted() && $form->isValid()) {
             $this->flush();

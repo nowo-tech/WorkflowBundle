@@ -21,7 +21,10 @@ final readonly class WorkflowTransitionAppliedEvent
      * @param list<string> $to marking places after the transition
      * @param string|null $tenant subject's tenant key (null without tenancy or for a subject without a tenant)
      * @param string|null $definitionTenant tenant key of the definition version that ran (null = global template)
-     * @param bool $automatic applied by an automatic transition
+     * @param bool $automatic applied by an automatic transition (immediate or, since 2.5, timed)
+     * @param bool $systemActor since 2.5: applied by a system actor (WorkflowActorRef::system(), e.g. the timer runner);
+     *                          $actorRef is then `system:<name>`
+     * @param bool $timed since 2.5: applied by the timer runner because its delay in the source place elapsed
      */
     public function __construct(
         public string $workflowSlug,
@@ -36,6 +39,8 @@ final readonly class WorkflowTransitionAppliedEvent
         public ?string $tenant,
         public bool $automatic,
         public DateTimeImmutable $occurredAt,
+        public bool $systemActor = false,
+        public bool $timed = false,
     ) {
     }
 }

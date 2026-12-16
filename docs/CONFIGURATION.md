@@ -352,6 +352,24 @@ An empty field keeps the configured value. A stored value replaces `web_ui.list_
 | `guards.max_automatic_transitions` | int | `10` | no | yes | resource limit / timeout / rate limit / batch size |
 | `guards.permission_checker` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
 | `guards.variables_provider` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `metadata.places.*.editable_when_locked` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.places.*.item_type` | enum | `string` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.places.*.label` | string | - | no | yes | UI value kept env-only for now (owner question) |
+| `metadata.places.*.max` | float | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.places.*.max_items` | int | - | no | yes | resource limit / timeout / rate limit / batch size |
+| `metadata.places.*.max_length` | int | - | no | yes | resource limit / timeout / rate limit / batch size |
+| `metadata.places.*.min` | float | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.places.*.required` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.places.*.type` | enum | `string` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.transitions.*.editable_when_locked` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.transitions.*.item_type` | enum | `string` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.transitions.*.label` | string | - | no | yes | UI value kept env-only for now (owner question) |
+| `metadata.transitions.*.max` | float | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.transitions.*.max_items` | int | - | no | yes | resource limit / timeout / rate limit / batch size |
+| `metadata.transitions.*.max_length` | int | - | no | yes | resource limit / timeout / rate limit / batch size |
+| `metadata.transitions.*.min` | float | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.transitions.*.required` | bool | `false` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `metadata.transitions.*.type` | enum | `string` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
 | `runtime.concurrency.default` | enum | `lock` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
 | `runtime.concurrency.retry_after` | int | `1` | no | yes | resource limit / timeout / rate limit / batch size |
 | `runtime.concurrency.workflows` | list | `[]` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
@@ -399,6 +417,14 @@ An empty field keeps the configured value. A stored value replaces `web_ui.list_
 | `tenancy.tenant_resolver` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
 | `tenancy.ui.action_checker` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
 | `tenancy.ui.tenant_resolver` | string | - | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `timers.actor` | string | `workflow_timer` | no | yes | security control (access, tenancy, encryption, data integrity or deletion) |
+| `timers.batch_size` | int | `100` | no | yes | resource limit / timeout / rate limit / batch size |
+| `timers.enabled` | bool | `false` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
+| `timers.lease_seconds` | int | `300` | no | yes | resource limit / timeout / rate limit / batch size |
+| `timers.max_attempts` | int | `5` | no | yes | resource limit / timeout / rate limit / batch size |
+| `timers.max_overdue_hours` | int | `0` | no | yes | resource limit / timeout / rate limit / batch size |
+| `timers.retry_after` | int | `60` | no | yes | resource limit / timeout / rate limit / batch size |
+| `timers.subject_loader` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
 | `web_ui.default_locale` | string | `en` | no | yes | UI value kept env-only for now (owner question) |
 | `web_ui.enabled` | bool | `true` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
 | `web_ui.layout_template` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |

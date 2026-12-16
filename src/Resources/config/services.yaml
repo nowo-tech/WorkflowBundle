@@ -39,6 +39,10 @@ services:
             - '../../Search/'
             # 2.4 (REQ-RUNTIME-004): the settings port is registered by NowoWorkflowExtension (config or instance_settings).
             - '../../Settings/'
+            # 2.5: metadata schema, system actor and timers are registered by NowoWorkflowExtension.
+            - '../../Metadata/'
+            - '../../Actor/'
+            - '../../Timer/'
 
     # Routes stay opt-in (REQ-SF-004 rule 7): controllers are not autoconfigured, so the #[Route] classes never get
     # the `routing.controller` tag and a host `routing.controllers` import does not mount them without the prefix.

@@ -24,6 +24,9 @@
                 <option name="default">0</option>
             </options>
         </field>
+        <field name="timerDelay" column="timer_delay" type="integer" nullable="true"/>
+        <field name="timerUnit" column="timer_unit" type="string" length="16" nullable="true" enum-type="Nowo\WorkflowBundle\Enum\WorkflowTimerUnit"/>
+        <field name="metadata" type="json" nullable="true"/>
         <many-to-one field="workflow" target-entity="Nowo\WorkflowBundle\Entity\WorkflowDefinition" inversed-by="transitions">
             <join-column nullable="false" on-delete="CASCADE"/>
         </many-to-one>

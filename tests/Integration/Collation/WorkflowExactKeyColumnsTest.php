@@ -20,6 +20,7 @@ use Nowo\WorkflowBundle\Doctrine\TablePrefixSubscriber;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinitionSequence;
 use Nowo\WorkflowBundle\Entity\WorkflowSubjectPin;
+use Nowo\WorkflowBundle\Entity\WorkflowTimer;
 use PHPUnit\Framework\Attributes\Group;
 
 use function dirname;
@@ -96,6 +97,6 @@ final class WorkflowExactKeyColumnsTest extends ExactKeyColumnsTestCase
      */
     private function metadata(EntityManagerInterface $manager): array
     {
-        return [$manager->getClassMetadata(WorkflowDefinition::class), $manager->getClassMetadata(WorkflowSubjectPin::class), $manager->getClassMetadata(WorkflowDefinitionSequence::class)];
+        return [$manager->getClassMetadata(WorkflowDefinition::class), $manager->getClassMetadata(WorkflowSubjectPin::class), $manager->getClassMetadata(WorkflowDefinitionSequence::class), $manager->getClassMetadata(WorkflowTimer::class)];
     }
 }

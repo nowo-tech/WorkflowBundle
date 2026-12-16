@@ -13,6 +13,10 @@
     {% set _items = _items|merge([{label: 'diagram.modal.label'|trans({}, _d), value: place.label, href: null}]) %}
 {% endif %}
 {% set _items = _items|merge([{label: 'diagram.modal.sort_order'|trans({}, _d), value: place.sortOrder ~ '', href: null}]) %}
+{# Since 2.5: the typed metadata, shown as stored (host keys and values, escaped, never translated). #}
+{% for _key, _value in place.metadata|default({}) %}
+    {% set _items = _items|merge([{label: _key, value: _value, href: null}]) %}
+{% endfor %}
 <div class="nowo-workflow-flow-detail" data-testid="workflow-flow-place" data-place="{{ place.name }}">
     {% if place.isInitial %}
         <p><span class="{{ nowo_ui_class('badge_success', bundle) }}">{{ 'status.initial'|trans({}, _d) }}</span></p>

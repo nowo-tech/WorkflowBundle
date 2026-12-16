@@ -95,7 +95,7 @@ definition:
   confirm_clone: 'Copiar o modelo "%name%" para esta organização como rascunho?'
   confirm_retire: 'Retirar "%name%"? Os novos pedidos voltam a usar o modelo da plataforma; os que já estão em curso mantêm esta versão.'
   confirm_reinstate: 'Reativar "%name%"? Os novos pedidos voltam a usar esta versão em vez do modelo da plataforma.'
-  structure_locked: 'Os estados e as transições seguem o modelo da plataforma: só é possível alterar as guardas e as condições.'
+  structure_locked: 'Os estados e as transições seguem o modelo da plataforma: é possível alterar os rótulos, as condições e os prazos dos temporizadores.'
 
 table:
   name: Nome
@@ -140,9 +140,12 @@ form:
     new_definition: 'Comece pelas definições gerais; as regras de correspondência, os estados e as transições vêm a seguir.'
     general: 'Nome, slug, sujeito associado e prioridade do workflow.'
     guard_permission: 'Só um ator com esta permissão no contexto do sujeito pode aplicar a transição (ex. leave.approve).'
-    guard_expression: 'Compara variáveis com valores, ex. days <= 2 and type == ''vacation''. Variáveis: %variables%.'
+    guard_expression: 'Compare variáveis com valores, p. ex. days <= 2 and type == ''vacation'', ou teste uma lista: topic in [''reports'', ''time'']. Variáveis: %variables%.'
     label_key: 'Chave de tradução opcional do rótulo (p. ex. workflow.leave.approved); se não tiver tradução é mostrado o rótulo.'
     automatic: 'Aplicada assim que está disponível e as suas guardas passam (ex. aprovação automática).'
+    timer_delay: 'Aplica esta transição automaticamente decorrido este tempo desde que o sujeito entrou no estado de origem (vazio = sem temporizador).'
+    metadata_list: 'Um item por linha.'
+    structure_locked: 'As organizações que copiarem este fluxo só podem alterar rótulos, condições, prazos dos temporizadores e os metadados marcados como editáveis.'
   field:
     name: Nome
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Chave de tradução do rótulo'
     label_domain: 'Domínio de tradução'
     automatic: 'Aplicar automaticamente'
+    timer_delay: 'Aplicar automaticamente após'
+    timer_unit: 'Unidade'
+    metadata: 'Metadados'
+    structure_locked: 'Bloquear a estrutura das cópias das organizações'
   placeholder:
     select_places: 'Pesquisar e selecionar estados…'
 
@@ -189,6 +196,7 @@ diagram:
     to: Para
     state_machine_help: 'Transição de máquina de estados: move o sujeito de um estado para outro.'
     workflow_help: 'Transição de workflow: pode ligar vários estados de origem e destino.'
+    timer: 'Temporizador'
   transition_from: de
   transition_to: para
 
@@ -301,3 +309,11 @@ settings:
     label: "Definições do Workflow"
     intro: "Quantas definições de fluxo de trabalho o painel e a lista de definições mostram por página. Deixe o campo vazio para usar o valor configurado."
     list_page_size: "Definições por página (1–500)"
+
+timer:
+  after_hours: '{1} após %count% hora|]1,Inf[ após %count% horas'
+  after_days: '{1} após %count% dia|]1,Inf[ após %count% dias'
+
+timer_unit:
+  hours: 'horas'
+  days: 'dias'

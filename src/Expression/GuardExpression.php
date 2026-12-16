@@ -25,7 +25,8 @@ use function substr;
  * or         := and ("or" and)*
  * and        := unary ("and" unary)*
  * unary      := "not" unary | comparison
- * comparison := operand (("==" | "!=" | "<" | "<=" | ">" | ">=") operand)?
+ * comparison := operand (("==" | "!=" | "<" | "<=" | ">" | ">=") operand | ["not"] "in" list)?
+ * list       := "[" literal ("," literal)* "]" | variable
  * operand    := number | 'string' | true | false | null | variable | "(" condition ")"
  * ```
  *
@@ -36,6 +37,13 @@ use function substr;
  * mismatch, a non-boolean condition) is an error, and a guard that hits an error blocks. Size limits: 500 bytes,
  * 128 tokens, nesting depth 16.
  *
+ * Since 2.5 `value in [a, b, c]` (and `value not in [...]`) tests membership: the list is either literals of one type
+ * (numbers, strings or booleans; 1 to {@see self::MAX_LIST_ITEMS} items, no null) or a list variable of the host
+ * ({@see WorkflowSubjectVariables}, e.g. `'reports' in interests`). The comparison is as strict as `==`: a number is
+ * looked up among numbers (`2 in [2.0]` is true), a string among strings, a boolean among booleans; another type is an
+ * error (the guard blocks); `null in [...]` is false; an empty list variable contains nothing. A list variable can only
+ * be used on the right of `in`.
+ *
  * @internal
  */
 final class GuardExpression
@@ -45,6 +53,9 @@ final class GuardExpression
     public const MAX_TOKENS = 128;
 
     public const MAX_DEPTH = 16;
+
+    /** Most items of a literal list on the right of `in` (since 2.5). */
+    public const MAX_LIST_ITEMS = 50;
 
     private const COMPARATORS = ['==', '!=', '<', '<=', '>', '>='];
 
@@ -150,6 +161,9 @@ final class GuardExpression
                 if (!$variables->has($name)) {
                     throw new GuardExpressionException(sprintf('The variable "%s" has no value for this subject.', $name));
                 }
+                if ($variables->isList($name)) {
+                    throw new GuardExpressionException(sprintf('The list variable "%s" can only be used on the right of "in".', $name));
+                }
 
                 return $variables->get($name);
             case 'not':
@@ -171,6 +185,13 @@ final class GuardExpression
                 $right = $node[2];
 
                 return self::boolean($left, $variables) || self::boolean($right, $variables);
+            case 'in':
+                /** @var array<int, mixed> $left */
+                $left = $node[1];
+                /** @var array<int, mixed> $list */
+                $list = $node[2];
+
+                return self::contains(self::value($left, $variables), self::items($list, $variables));
             default:
                 /** @var string $operator */
                 $operator = $node[1];
@@ -194,6 +215,68 @@ final class GuardExpression
         }
 
         return $value;
+    }
+
+    /**
+     * The items of the right side of `in`: the literal list, or the host's list variable.
+     *
+     * @param array<int, mixed> $list
+     *
+     * @return list<bool|float|int|string>
+     */
+    private static function items(array $list, WorkflowSubjectVariables $variables): array
+    {
+        if ($list[0] === 'list') {
+            /** @var list<bool|float|int|string> $items */
+            $items = $list[1];
+
+            return $items;
+        }
+        /** @var string $name */
+        $name = $list[1];
+        if (!$variables->has($name)) {
+            throw new GuardExpressionException(sprintf('The variable "%s" has no value for this subject.', $name));
+        }
+        if (!$variables->isList($name)) {
+            throw new GuardExpressionException(sprintf('The variable "%s" is not a list: "in" needs a [list] or a list variable.', $name));
+        }
+
+        return $variables->getList($name);
+    }
+
+    /**
+     * Membership with the strictness of `==` (since 2.5): null is in no list, an empty list holds nothing, a value of
+     * another type than the list's items is an error.
+     *
+     * @param list<bool|float|int|string> $items one type (lists are checked when parsed or built)
+     */
+    private static function contains(bool|float|int|string|null $value, array $items): bool
+    {
+        if ($value === null || $items === []) {
+            return false;
+        }
+        if (self::kind($value) !== self::kind($items[0])) {
+            throw new GuardExpressionException(sprintf('Cannot look up %s in a list of %s.', get_debug_type($value), get_debug_type($items[0])));
+        }
+        foreach ($items as $item) {
+            if (is_bool($value) || is_string($value) ? $value === $item : $value == $item) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The comparison family of a value: 'number' (int and float), 'string' or 'bool'.
+     */
+    public static function kind(bool|float|int|string $value): string
+    {
+        return match (true) {
+            is_bool($value)   => 'bool',
+            is_string($value) => 'string',
+            default           => 'number',
+        };
     }
 
     private static function compare(string $operator, bool|float|int|string|null $left, bool|float|int|string|null $right): bool
@@ -270,6 +353,16 @@ final class GuardExpression
 
             return ['cmp', (string) $next[1], $left, $this->parseOperand($depth)];
         }
+        if ($this->accept('kw', 'in')) {
+            return ['in', $left, $this->parseList()];
+        }
+        $following = $this->tokens[$this->position + 1] ?? null;
+        if ($next !== null && $next[0] === 'kw' && $next[1] === 'not' && $following !== null && $following[0] === 'kw' && $following[1] === 'in') {
+            // @igor-ignore - Cursor of a parser instance created per parse() call (never a shared service).
+            $this->position += 2;
+
+            return ['not', ['in', $left, $this->parseList()]];
+        }
 
         return $left;
     }
@@ -292,6 +385,49 @@ final class GuardExpression
             $token[0] === 'op' && $token[1] === '(' => $this->group($depth),
             default                                 => throw new GuardExpressionException(sprintf('Unexpected "%s" in the condition.', (string) $token[1])),
         };
+    }
+
+    /**
+     * The right side of `in`: a literal list of one type, or a variable (a list variable of the host).
+     *
+     * @return array<int, mixed>
+     */
+    private function parseList(): array
+    {
+        $token = $this->tokens[$this->position] ?? null;
+        if ($token !== null && $token[0] === 'var') {
+            // @igor-ignore - Cursor of a parser instance created per parse() call (never a shared service).
+            ++$this->position;
+
+            return ['listvar', $token[1]];
+        }
+        if (!$this->accept('op', '[')) {
+            throw new GuardExpressionException('"in" needs a [list] of literals or a list variable.');
+        }
+
+        $items = [];
+        $kind  = null;
+        do {
+            $item = $this->tokens[$this->position] ?? null;
+            if ($item === null || $item[0] !== 'lit' || $item[1] === null) {
+                throw new GuardExpressionException('A list holds numbers, \'strings\' or true / false, separated by commas.');
+            }
+            // @igor-ignore - Cursor of a parser instance created per parse() call (never a shared service).
+            ++$this->position;
+            $kind ??= self::kind($item[1]);
+            if (self::kind($item[1]) !== $kind) {
+                throw new GuardExpressionException('Every item of a list has the same type.');
+            }
+            $items[] = $item[1];
+            if (count($items) > self::MAX_LIST_ITEMS) {
+                throw new GuardExpressionException(sprintf('A list holds at most %d items.', self::MAX_LIST_ITEMS));
+            }
+        } while ($this->accept('op', ','));
+        if (!$this->accept('op', ']')) {
+            throw new GuardExpressionException('Missing "]" in the condition.');
+        }
+
+        return ['list', $items];
     }
 
     /**
@@ -351,18 +487,18 @@ final class GuardExpression
                 $tokens[] = ['lit', str_contains($m[0], '.') ? (float) $m[0] : (int) $m[0]];
             } elseif (preg_match("/^'([^'\\\\\\x00-\\x1F]{0,255})'/", $rest, $m) === 1) {
                 $tokens[] = ['lit', $m[1]];
-            } elseif (preg_match('/^(?:==|!=|<=|>=|<|>|\(|\))/', $rest, $m) === 1) {
+            } elseif (preg_match('/^(?:==|!=|<=|>=|<|>|\(|\)|\[|\]|,)/', $rest, $m) === 1) {
                 $tokens[] = ['op', $m[0]];
             } elseif (preg_match('/^[a-z_][a-z0-9_]{0,63}(?![A-Za-z0-9_])/', $rest, $m) === 1) {
                 $tokens[] = match ($m[0]) {
-                    'true'             => ['lit', true],
-                    'false'            => ['lit', false],
-                    'null'             => ['lit', null],
-                    'and', 'or', 'not' => ['kw', $m[0]],
-                    default            => ['var', $m[0]],
+                    'true'                   => ['lit', true],
+                    'false'                  => ['lit', false],
+                    'null'                   => ['lit', null],
+                    'and', 'or', 'not', 'in' => ['kw', $m[0]],
+                    default                  => ['var', $m[0]],
                 };
             } else {
-                throw new GuardExpressionException(sprintf('Invalid character at position %d of the condition (only variables, numbers, \'strings\', true, false, null, comparisons, and, or, not and parentheses are allowed).', $offset + 1));
+                throw new GuardExpressionException(sprintf('Invalid character at position %d of the condition (only variables, numbers, \'strings\', true, false, null, comparisons, in [lists], and, or, not and parentheses are allowed).', $offset + 1));
             }
             $offset += strlen($m[0]);
             if (count($tokens) > self::MAX_TOKENS) {

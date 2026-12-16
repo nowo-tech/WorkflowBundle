@@ -95,7 +95,7 @@ definition:
   confirm_clone: 'Copy the template "%name%" into this organization as a draft?'
   confirm_retire: 'Retire "%name%"? New requests use the platform template again; requests already running keep this version.'
   confirm_reinstate: 'Reinstate "%name%"? New requests use this version again instead of the platform template.'
-  structure_locked: 'Places and transitions follow the platform template: only guards and conditions can be changed.'
+  structure_locked: 'Places and transitions follow the platform template: labels, conditions and timer delays can be changed.'
 
 table:
   name: Name
@@ -140,9 +140,12 @@ form:
     new_definition: 'Start with the general settings; match rules, places and transitions come next.'
     general: 'Name, slug, subject binding and priority of the workflow.'
     guard_permission: 'Only an actor with this permission in the subject''s context may apply the transition (e.g. leave.approve).'
-    guard_expression: 'Compare variables with values, e.g. days <= 2 and type == ''vacation''. Variables: %variables%.'
+    guard_expression: 'Compare variables with values, e.g. days <= 2 and type == ''vacation'', or test a list: topic in [''reports'', ''time'']. Variables: %variables%.'
     label_key: 'Optional translation key of the label (e.g. workflow.leave.approved); the label is shown when it has no translation.'
     automatic: 'Applied as soon as it is enabled and its guards pass (e.g. auto-approve).'
+    timer_delay: 'Apply this transition automatically this long after the subject entered its source place (empty = no timer).'
+    metadata_list: 'One item per line.'
+    structure_locked: 'Organizations that copy this workflow may only change labels, conditions, timer delays and the metadata marked editable.'
   field:
     name: Name
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Label translation key'
     label_domain: 'Translation domain'
     automatic: 'Apply automatically'
+    timer_delay: 'Apply automatically after'
+    timer_unit: 'Unit'
+    metadata: 'Metadata'
+    structure_locked: 'Lock the structure of organization copies'
   placeholder:
     select_places: 'Search and select places…'
 
@@ -189,6 +196,7 @@ diagram:
     to: To
     state_machine_help: 'State machine transition: moves the subject from one place to another.'
     workflow_help: 'Workflow transition: may connect multiple source and target places.'
+    timer: 'Timer'
   transition_from: from
   transition_to: to
 
@@ -301,3 +309,11 @@ settings:
     label: "Workflow settings"
     intro: "How many workflow definitions the dashboard and the definitions list show per page. Leave the field empty to use the configured value."
     list_page_size: "Definitions per page (1–500)"
+
+timer:
+  after_hours: '{1} after %count% hour|]1,Inf[ after %count% hours'
+  after_days: '{1} after %count% day|]1,Inf[ after %count% days'
+
+timer_unit:
+  hours: 'hours'
+  days: 'days'

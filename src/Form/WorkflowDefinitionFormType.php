@@ -8,6 +8,7 @@ use Nowo\FormKitBundle\Attribute\FormKitConfig;
 use Nowo\FormKitBundle\Form\FormOptionsTrait;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
 use Nowo\WorkflowBundle\Enum\WorkflowType;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\Service\WorkflowShapeValidator;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\CollectionType;
@@ -40,9 +41,15 @@ final class WorkflowDefinitionFormType extends AbstractType
         $section = $options['section'];
 
         $structureLocked = $options['structure_locked'];
+        // Since 2.5: options of the place / transition entries (strict per-workflow lock, timers, metadata schema).
+        $extra = ['strict_lock' => $options['strict_lock'], 'metadata_schema' => $options['metadata_schema']];
 
         if ($section === WorkflowDefinitionFormSection::General) {
             $this->addGeneralFields($builder, $options['slug_locked'], $options['binding_locked'], $options['strict_names'], $structureLocked);
+            if ($options['show_structure_lock']) {
+                // Since 2.5: a global template locks the structure of its tenant copies.
+                $this->addCheckbox($builder, 'structureLocked', ['label' => 'form.field.structure_locked', 'required' => false, 'help' => 'form.help.structure_locked']);
+            }
         }
 
         if ($section === WorkflowDefinitionFormSection::MatchRules) {
@@ -50,11 +57,11 @@ final class WorkflowDefinitionFormType extends AbstractType
         }
 
         if ($section === WorkflowDefinitionFormSection::Places) {
-            $this->addPlacesFields($builder, $options['strict_names'], $structureLocked, $options['label_domains']);
+            $this->addPlacesFields($builder, $options['strict_names'], $structureLocked, $options['label_domains'], $extra);
         }
 
         if ($section === WorkflowDefinitionFormSection::Transitions) {
-            $this->addTransitionsFields($builder, $options['guards'], $options['strict_names'], $structureLocked, $options['label_domains']);
+            $this->addTransitionsFields($builder, $options['guards'], $options['strict_names'], $structureLocked, $options['label_domains'], $extra + ['timers' => $options['timers']]);
         }
 
         if ($section === WorkflowDefinitionFormSection::General || $section === WorkflowDefinitionFormSection::Transitions) {
@@ -127,16 +134,17 @@ final class WorkflowDefinitionFormType extends AbstractType
     /**
      * @param FormBuilderInterface<WorkflowDefinition|null> $builder
      * @param list<string> $labelDomains
+     * @param array<string, mixed> $extra since 2.5: strict_lock, metadata_schema
      */
-    private function addPlacesFields(FormBuilderInterface $builder, bool $strictNames = false, bool $structureLocked = false, array $labelDomains = LabelTranslationConstraints::DEFAULT_DOMAINS): void
+    private function addPlacesFields(FormBuilderInterface $builder, bool $strictNames = false, bool $structureLocked = false, array $labelDomains = LabelTranslationConstraints::DEFAULT_DOMAINS, array $extra = []): void
     {
-        // Since 1.16: a locked clone's places are read-only (no add, no remove, no change).
+        // Since 1.16: a locked clone's places cannot be added or removed, their names and order cannot change; since 2.5
+        // their labels (and the metadata the lock leaves editable) can.
         $this->addWithDefaults($builder, 'places', CollectionType::class, [
             'entry_type'     => WorkflowPlaceType::class,
-            'entry_options'  => ['strict_names' => $strictNames, 'label_domains' => $labelDomains],
+            'entry_options'  => ['strict_names' => $strictNames, 'label_domains' => $labelDomains, 'structure_locked' => $structureLocked] + $extra,
             'allow_add'      => !$structureLocked,
             'allow_delete'   => !$structureLocked,
-            'disabled'       => $structureLocked,
             'by_reference'   => false,
             'label'          => false,
             'prototype'      => true,
@@ -148,17 +156,18 @@ final class WorkflowDefinitionFormType extends AbstractType
      * @param FormBuilderInterface<WorkflowDefinition|null> $builder
      * @param array{permission: bool, variables: list<string>|null, automatic: bool} $guards
      * @param list<string> $labelDomains
+     * @param array<string, mixed> $extra since 2.5: strict_lock, timers, metadata_schema
      */
-    private function addTransitionsFields(FormBuilderInterface $builder, array $guards, bool $strictNames = false, bool $structureLocked = false, array $labelDomains = LabelTranslationConstraints::DEFAULT_DOMAINS): void
+    private function addTransitionsFields(FormBuilderInterface $builder, array $guards, bool $strictNames = false, bool $structureLocked = false, array $labelDomains = LabelTranslationConstraints::DEFAULT_DOMAINS, array $extra = []): void
     {
-        $builder->addEventListener(FormEvents::PRE_SET_DATA, static function (FormEvent $event) use ($guards, $strictNames, $structureLocked, $labelDomains): void {
+        $builder->addEventListener(FormEvents::PRE_SET_DATA, static function (FormEvent $event) use ($guards, $strictNames, $structureLocked, $labelDomains, $extra): void {
             $definition = $event->getData();
             $placeNames = $definition instanceof WorkflowDefinition ? $definition->getPlaceNames() : [];
 
-            self::configureTransitionsField($event->getForm(), $placeNames, $guards, $strictNames, $structureLocked, $labelDomains);
+            self::configureTransitionsField($event->getForm(), $placeNames, $guards, $strictNames, $structureLocked, $labelDomains, $extra);
         });
 
-        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event) use ($guards, $strictNames, $structureLocked, $labelDomains): void {
+        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event) use ($guards, $strictNames, $structureLocked, $labelDomains, $extra): void {
             $definition = $event->getForm()->getData();
             $submitted  = $event->getData();
 
@@ -166,7 +175,7 @@ final class WorkflowDefinitionFormType extends AbstractType
                 ? PlaceChoiceHelper::extractNamesFromSubmittedPlaces($submitted['places'])
                 : ($definition instanceof WorkflowDefinition ? $definition->getPlaceNames() : []);
 
-            self::configureTransitionsField($event->getForm(), $placeNames, $guards, $strictNames, $structureLocked, $labelDomains);
+            self::configureTransitionsField($event->getForm(), $placeNames, $guards, $strictNames, $structureLocked, $labelDomains, $extra);
         });
     }
 
@@ -175,8 +184,9 @@ final class WorkflowDefinitionFormType extends AbstractType
      * @param list<string> $placeNames
      * @param array{permission: bool, variables: list<string>|null, automatic: bool} $guards
      * @param list<string> $labelDomains
+     * @param array<string, mixed> $extra since 2.5: strict_lock, timers, metadata_schema
      */
-    private static function configureTransitionsField(FormInterface $form, array $placeNames, array $guards, bool $strictNames = false, bool $structureLocked = false, array $labelDomains = LabelTranslationConstraints::DEFAULT_DOMAINS): void
+    private static function configureTransitionsField(FormInterface $form, array $placeNames, array $guards, bool $strictNames = false, bool $structureLocked = false, array $labelDomains = LabelTranslationConstraints::DEFAULT_DOMAINS, array $extra = []): void
     {
         if ($form->has('transitions')) {
             $form->remove('transitions');
@@ -184,7 +194,7 @@ final class WorkflowDefinitionFormType extends AbstractType
 
         $form->add('transitions', CollectionType::class, [
             'entry_type'    => WorkflowTransitionType::class,
-            'entry_options' => ['place_choices' => $placeNames, 'guards' => $guards, 'strict_names' => $strictNames, 'structure_locked' => $structureLocked, 'label_domains' => $labelDomains],
+            'entry_options' => ['place_choices' => $placeNames, 'guards' => $guards, 'strict_names' => $strictNames, 'structure_locked' => $structureLocked, 'label_domains' => $labelDomains] + $extra,
             // Since 1.16: a locked clone keeps its transitions (only their guards and conditions are edited).
             'allow_add'      => !$structureLocked,
             'allow_delete'   => !$structureLocked,
@@ -212,7 +222,17 @@ final class WorkflowDefinitionFormType extends AbstractType
             'strict_names'   => false,
             // Since 1.16 (tenancy.lock_clone_structure): places, transitions and the initial place are read-only.
             'structure_locked' => false,
+            // Since 2.5: the strict per-workflow lock of a tenant copy, the timer fields, the typed metadata schema and
+            // the "lock the structure of tenant copies" checkbox of a global template.
+            'strict_lock'         => false,
+            'timers'              => false,
+            'metadata_schema'     => new WorkflowMetadataSchema(),
+            'show_structure_lock' => false,
         ]);
+        $resolver->setAllowedTypes('strict_lock', 'bool');
+        $resolver->setAllowedTypes('timers', 'bool');
+        $resolver->setAllowedTypes('metadata_schema', WorkflowMetadataSchema::class);
+        $resolver->setAllowedTypes('show_structure_lock', 'bool');
         $resolver->setAllowedTypes('structure_locked', 'bool');
         // Since 1.16 (tenancy.label_domains): translation domains of place / transition label keys.
         $resolver->setDefault('label_domains', LabelTranslationConstraints::DEFAULT_DOMAINS);

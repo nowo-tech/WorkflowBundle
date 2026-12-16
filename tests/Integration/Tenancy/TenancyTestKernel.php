@@ -8,31 +8,40 @@ use Composer\InstalledVersions;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\UiKitBundle\NowoUiKitBundle;
+use Nowo\WorkflowBundle\Actor\SystemActorScope;
 use Nowo\WorkflowBundle\Audit\AfterCommitDispatcher;
 use Nowo\WorkflowBundle\Contract\WorkflowDefinitionCatalogInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowRuntimeInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowSlugResolverInterface;
+use Nowo\WorkflowBundle\Contract\WorkflowSystemActorInterface;
+use Nowo\WorkflowBundle\Contract\WorkflowTimersInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowVersionManagerInterface;
 use Nowo\WorkflowBundle\DependencyInjection\NowoWorkflowExtension;
 use Nowo\WorkflowBundle\Doctrine\WorkflowEntityManager;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\NowoWorkflowBundle;
 use Nowo\WorkflowBundle\Service\DatabaseWorkflowRegistry;
 use Nowo\WorkflowBundle\Service\WorkflowApplicator;
 use Nowo\WorkflowBundle\Service\WorkflowResolver;
 use Nowo\WorkflowBundle\Service\WorkflowVersioning;
 use Nowo\WorkflowBundle\Tenancy\SubjectPinStore;
+use Nowo\WorkflowBundle\Tenancy\TenancyContext;
 use Nowo\WorkflowBundle\Tests\Integration\Tenancy\Domain\LeaveRequest;
 use Nowo\WorkflowBundle\Tests\Support\RecordingLogger;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\AnyUserTokenListener;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\ArrayCsrfTokenStorage;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\FixedSlugResolver;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\HostRuntime;
+use Nowo\WorkflowBundle\Tests\Support\Tenancy\HostSubjectLoader;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\HostTenancyPorts;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\RecordingAuditListener;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\RecordingVersioningDecorator;
+use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
+use Nowo\WorkflowBundle\Timer\WorkflowTimerStore;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\TwigBundle\TwigBundle;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
@@ -64,7 +73,9 @@ use const PHP_VERSION_ID;
  * - `plain`: no tenancy port at all (the 1.14 behaviour), UI at `/workflow`;
  * - `host-runtime`: `plain` plus the host's own WorkflowRuntimeInterface;
  * - `tenancy-host-ports`: `tenancy` plus a host decorator of WorkflowVersionManagerInterface (the only versioning
- *   port since 2.0) and the host's own WorkflowSlugResolverInterface (1.17).
+ *   port since 2.0) and the host's own WorkflowSlugResolverInterface (1.17);
+ * - `tenancy-timers`: `tenancy` plus timed transitions (2.5), a subject loader and a mock clock (`clock`);
+ * - `tenancy-timers-locked`: `tenancy-timers` with `tenancy.lock_clone_structure` and a metadata schema (2.5).
  */
 final class TenancyTestKernel extends Kernel
 {
@@ -193,9 +204,26 @@ final class TenancyTestKernel extends Kernel
             ];
             $workflow['web_ui'] = ['path_prefix' => self::PREFIX . '/workflow'];
             $workflow['guards'] = ['permission_checker' => 'app.workflow_tenancy', 'variables_provider' => 'app.workflow_tenancy', 'max_automatic_transitions' => 5];
-            if ($this->variant === 'tenancy-locked') {
+            if ($this->variant === 'tenancy-locked' || $this->variant === 'tenancy-timers-locked') {
                 // 1.16: tenant clones keep the template's places and transitions.
                 $workflow['tenancy']['lock_clone_structure'] = true;
+            }
+            if (str_starts_with($this->variant, 'tenancy-timers')) {
+                // 2.5: timed transitions, the system actor, typed metadata.
+                $services->set('app.workflow_subject_loader', HostSubjectLoader::class)->args([service('doctrine')]);
+                $services->set('clock', MockClock::class)->args(['2026-01-05 09:00:00', 'UTC'])->public();
+                $workflow['timers'] = ['enabled' => true, 'subject_loader' => 'app.workflow_subject_loader', 'batch_size' => 3];
+                if ($this->variant === 'tenancy-timers-no-concurrency') {
+                    // ZLE-I-1: timers refuse a workflow without concurrency control.
+                    $workflow['runtime']['concurrency'] = ['workflows' => ['leave' => 'none']];
+                }
+                $workflow['metadata'] = [
+                    'places'      => ['sla_hours' => ['type' => 'int', 'min' => 1, 'editable_when_locked' => true], 'color' => ['type' => 'string', 'max_length' => 16]],
+                    'transitions' => ['topics' => ['type' => 'list', 'max_items' => 3, 'editable_when_locked' => true], 'notify' => ['type' => 'bool']],
+                ];
+                foreach ([WorkflowTimersInterface::class, WorkflowTimerStore::class, TimerScheduleSubscriber::class, TenancyContext::class, SystemActorScope::class, WorkflowSystemActorInterface::class, WorkflowMetadataSchema::class] as $id) {
+                    $services->alias('test.' . $id, $id)->public();
+                }
             }
         }
 

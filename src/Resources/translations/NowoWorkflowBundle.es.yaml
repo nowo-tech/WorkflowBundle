@@ -95,7 +95,7 @@ definition:
   confirm_clone: '¿Copiar la plantilla "%name%" a esta organización como borrador?'
   confirm_retire: '¿Retirar "%name%"? Las solicitudes nuevas vuelven a usar la plantilla de la plataforma; las que ya están en curso conservan esta versión.'
   confirm_reinstate: '¿Reactivar "%name%"? Las solicitudes nuevas vuelven a usar esta versión en lugar de la plantilla de la plataforma.'
-  structure_locked: 'Los lugares y las transiciones siguen la plantilla de la plataforma: solo se pueden cambiar las guardas y las condiciones.'
+  structure_locked: 'Los lugares y las transiciones siguen la plantilla de la plataforma: se pueden cambiar las etiquetas, las condiciones y los plazos de los temporizadores.'
 
 table:
   name: Nombre
@@ -140,9 +140,12 @@ form:
     new_definition: 'Empieza por los datos generales; las reglas de coincidencia, los estados y las transiciones vienen después.'
     general: 'Nombre, slug, sujeto vinculado y prioridad del workflow.'
     guard_permission: 'Solo un actor con este permiso en el contexto del sujeto puede aplicar la transición (p. ej. leave.approve).'
-    guard_expression: 'Compara variables con valores, p. ej. days <= 2 and type == ''vacation''. Variables: %variables%.'
+    guard_expression: 'Compara variables con valores, p. ej. days <= 2 and type == ''vacation'', o comprueba una lista: topic in [''reports'', ''time'']. Variables: %variables%.'
     label_key: 'Clave de traducción opcional de la etiqueta (p. ej. workflow.leave.approved); si no tiene traducción se muestra la etiqueta.'
     automatic: 'Se aplica en cuanto está habilitada y sus guardas se cumplen (p. ej. autoaprobar).'
+    timer_delay: 'Aplica esta transición automáticamente pasado este tiempo desde que el sujeto entró en su lugar de origen (vacío = sin temporizador).'
+    metadata_list: 'Un elemento por línea.'
+    structure_locked: 'Las organizaciones que copien este flujo solo podrán cambiar etiquetas, condiciones, plazos de temporizadores y los metadatos marcados como editables.'
   field:
     name: Nombre
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Clave de traducción de la etiqueta'
     label_domain: 'Dominio de traducción'
     automatic: 'Aplicar automáticamente'
+    timer_delay: 'Aplicar automáticamente tras'
+    timer_unit: 'Unidad'
+    metadata: 'Metadatos'
+    structure_locked: 'Bloquear la estructura de las copias de las organizaciones'
   placeholder:
     select_places: 'Busca y selecciona estados…'
 
@@ -189,6 +196,7 @@ diagram:
     to: Hacia
     state_machine_help: 'Transición de máquina de estados: mueve el sujeto de un estado a otro.'
     workflow_help: 'Transición de workflow: puede conectar varios estados origen y destino.'
+    timer: 'Temporizador'
   transition_from: desde
   transition_to: hacia
 
@@ -301,3 +309,11 @@ settings:
     label: "Ajustes de Workflow"
     intro: "Cuántas definiciones de flujo muestran por página el panel y la lista de definiciones. Deja el campo vacío para usar el valor configurado."
     list_page_size: "Definiciones por página (1–500)"
+
+timer:
+  after_hours: '{1} tras %count% hora|]1,Inf[ tras %count% horas'
+  after_days: '{1} tras %count% día|]1,Inf[ tras %count% días'
+
+timer_unit:
+  hours: 'horas'
+  days: 'días'

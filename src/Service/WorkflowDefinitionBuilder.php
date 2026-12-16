@@ -7,6 +7,8 @@ namespace Nowo\WorkflowBundle\Service;
 use InvalidArgumentException;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
 use Nowo\WorkflowBundle\Enum\WorkflowType;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Workflow\Definition;
 use Symfony\Component\Workflow\Transition;
 
@@ -18,6 +20,16 @@ use function sprintf;
  */
 final class WorkflowDefinitionBuilder
 {
+    /**
+     * @param WorkflowMetadataSchema|null $metadataSchema since 2.5: the typed place / transition metadata a built
+     *                                                    workflow exposes (checked again here, at load)
+     */
+    public function __construct(
+        private readonly ?WorkflowMetadataSchema $metadataSchema = null,
+        private readonly ?LoggerInterface $logger = null,
+    ) {
+    }
+
     /**
      * Builds the Symfony workflow Definition (places, transitions, initial place, metadata) of a definition entity.
      */
@@ -53,7 +65,7 @@ final class WorkflowDefinitionBuilder
             $places,
             $transitions,
             $definition->getInitialPlace(),
-            new DatabaseMetadataStore($definition),
+            new DatabaseMetadataStore($definition, $this->metadataSchema, $this->logger),
         );
     }
 

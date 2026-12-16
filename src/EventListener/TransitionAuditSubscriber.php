@@ -71,6 +71,8 @@ final readonly class TransitionAuditSubscriber implements EventSubscriberInterfa
             $tenant?->key,
             ($event->getContext()[WorkflowApplicator::CONTEXT_AUTOMATIC] ?? false) === true,
             new DateTimeImmutable(),
+            $actor?->system === true,
+            ($event->getContext()[WorkflowApplicator::CONTEXT_TIMER] ?? false) === true,
         ));
     }
 }

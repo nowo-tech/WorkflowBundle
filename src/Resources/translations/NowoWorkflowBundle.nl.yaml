@@ -95,7 +95,7 @@ definition:
   confirm_clone: 'Het sjabloon "%name%" als concept naar deze organisatie kopiëren?'
   confirm_retire: '"%name%" buiten gebruik stellen? Nieuwe aanvragen gebruiken weer het platformsjabloon; lopende aanvragen houden deze versie.'
   confirm_reinstate: '"%name%" opnieuw activeren? Nieuwe aanvragen gebruiken weer deze versie in plaats van het platformsjabloon.'
-  structure_locked: 'Plaatsen en overgangen volgen het platformsjabloon: alleen guards en voorwaarden kunnen worden gewijzigd.'
+  structure_locked: 'Toestanden en overgangen volgen het platformsjabloon: labels, voorwaarden en timertermijnen kunnen worden gewijzigd.'
 
 table:
   name: Naam
@@ -140,9 +140,12 @@ form:
     new_definition: 'Begin met de algemene instellingen; overeenkomstregels, statussen en overgangen volgen daarna.'
     general: 'Naam, slug, gekoppeld subject en prioriteit van de workflow.'
     guard_permission: 'Alleen een actor met deze toestemming in de context van het subject mag de overgang toepassen (bijv. leave.approve).'
-    guard_expression: 'Vergelijk variabelen met waarden, bijv. days <= 2 and type == ''vacation''. Variabelen: %variables%.'
+    guard_expression: 'Vergelijk variabelen met waarden, bijv. days <= 2 and type == ''vacation'', of test een lijst: topic in [''reports'', ''time'']. Variabelen: %variables%.'
     label_key: 'Optionele vertaalsleutel van het label (bijv. workflow.leave.approved); zonder vertaling wordt het label getoond.'
     automatic: 'Wordt toegepast zodra hij mogelijk is en de guards slagen (bijv. automatisch goedkeuren).'
+    timer_delay: 'Past deze overgang automatisch toe zo lang nadat het subject zijn brontoestand binnenkwam (leeg = geen timer).'
+    metadata_list: 'Eén item per regel.'
+    structure_locked: 'Organisaties die deze workflow kopiëren, kunnen alleen labels, voorwaarden, timertermijnen en als bewerkbaar gemarkeerde metadata wijzigen.'
   field:
     name: Naam
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Vertaalsleutel van het label'
     label_domain: 'Vertaaldomein'
     automatic: 'Automatisch toepassen'
+    timer_delay: 'Automatisch toepassen na'
+    timer_unit: 'Eenheid'
+    metadata: 'Metadata'
+    structure_locked: 'Structuur van kopieën van organisaties vergrendelen'
   placeholder:
     select_places: 'Statussen zoeken en selecteren…'
 
@@ -189,6 +196,7 @@ diagram:
     to: Naar
     state_machine_help: 'Toestandsmachine-overgang: verplaatst het subject van de ene status naar de andere.'
     workflow_help: 'Workflow-overgang: kan meerdere bron- en doelstatussen verbinden.'
+    timer: 'Timer'
   transition_from: van
   transition_to: naar
 
@@ -301,3 +309,11 @@ settings:
     label: "Workflow-instellingen"
     intro: "Hoeveel workflowdefinities het dashboard en de definitielijst per pagina tonen. Laat het veld leeg om de geconfigureerde waarde te gebruiken."
     list_page_size: "Definities per pagina (1–500)"
+
+timer:
+  after_hours: '{1} na %count% uur|]1,Inf[ na %count% uur'
+  after_days: '{1} na %count% dag|]1,Inf[ na %count% dagen'
+
+timer_unit:
+  hours: 'uur'
+  days: 'dagen'

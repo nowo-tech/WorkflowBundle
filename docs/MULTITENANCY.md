@@ -146,9 +146,8 @@ the template, so their place must exist there.
 With `tenancy.lock_clone_structure: true` a tenant cannot change the **structure** of a clone. The structure
 (`WorkflowDefinition::structure()`, what the lock compares) is: the initial place, the place names, and each transition
 with its name and its `from` / `to` places. **Labels, label translation keys, guards, conditions and the automatic flag
-are not part of it.** The editor keeps labels read-only on a locked clone too (only guards and conditions are edited
-there, plus the general fields and match rules), but a label changed by host code does not break the lock. So a tenant
-can never add a place the host's code does not know.
+are not part of it.** Since 2.5 the editor lets tenants edit labels on a locked clone too (with guards, conditions, the
+general fields and match rules). So a tenant can never add a place the host's code does not know.
 
 - **Editor (server side):** the locked fields are disabled form fields (Symfony ignores whatever the browser sends for
   them) and the place / transition collections accept no added or removed entry; the page shows a notice and no add or
@@ -167,6 +166,34 @@ can never add a place the host's code does not know.
   can no longer be published or reinstated: retire or delete it and customize the template again.
 
 It is one switch for the whole host (one policy per platform, no schema change), not a per-template setting.
+
+- **Editor save (2.5):** the lock is checked when a draft is saved too: a draft that diverged through host code cannot
+  be saved from the editor (422 with an error) and is not stored.
+
+### Per-workflow lock (2.5)
+
+A global template can lock its own copies: tick **Lock the structure of organization copies** in its General section
+(`WorkflowDefinition::setStructureLocked(true)`; needs tenancy). It works without `tenancy.lock_clone_structure` and is
+**stricter**: besides the structure above, the copies keep the template's automatic flags, the presence and unit of
+each timer, the required permissions and every metadata key not marked `editable_when_locked`. Tenants may change only:
+
+- labels and label translation keys of places and transitions;
+- conditions (the guard expression), e.g. a threshold `days <= 2` → `days <= 5`;
+- timer delays (the number, not the unit);
+- metadata keys marked `editable_when_locked: true`.
+
+Enforced on the server: the editor shows those fields read-only (Symfony ignores what a browser sends for them) and has
+no add / remove buttons; saving a draft and `WorkflowVersioning::publish()`, `reinstate()` and
+`cloneTemplate(publish: true)` throw `WorkflowStructureLockedException` when anything else differs from the template
+version the copy came from; at runtime a diverged copy is not used for new subjects, as above. A copy stays locked by
+the template version it was cloned from even if a later template version is unlocked (clone again to follow it).
+`WorkflowVersioning::isStrictlyLocked()` tells whether a definition is under this lock.
+
+The comparison is always with the **template version the copy was cloned from**, not with the template's current
+version. Turning the lock on in a newer template version locks the existing copies at once (they are compared with
+their own source version), but any other change to the template (a stricter permission, a removed transition, a new
+timer, a changed metadata value) reaches a copy only when the tenant clones the template again. Copies cloned before
+that keep running their own version until then.
 
 ## Translatable labels
 

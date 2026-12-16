@@ -10,6 +10,7 @@ use Nowo\WorkflowBundle\Contract\WorkflowUiAccessPolicyInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowUiActionCheckerInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowUiTenantResolverInterface;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
+use Nowo\WorkflowBundle\EventListener\TransitionGuardSubscriber;
 use Nowo\WorkflowBundle\Form\LabelTranslationConstraints;
 use Nowo\WorkflowBundle\Model\WorkflowTenant;
 use Nowo\WorkflowBundle\Model\WorkflowUiAccessCheck;
@@ -19,6 +20,8 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+
+use function in_array;
 
 /**
  * Tenant scope and per-action authorisation of the Workflow UI controllers (since 1.15). Stateless: the scope is
@@ -154,6 +157,10 @@ final readonly class WorkflowUiTenancy
             $variables = $this->variablesProvider->variableNames($definition->getSubjectClass());
         } elseif ($this->variablesProvider instanceof WorkflowSubjectVariablesProviderInterface) {
             $variables = [];
+        }
+        if ($variables !== null && !in_array(TransitionGuardSubscriber::SYSTEM_ACTOR_VARIABLE, $variables, true)) {
+            // Since 2.5: the built-in variable of conditions (true while a system actor applies the transition).
+            $variables[] = TransitionGuardSubscriber::SYSTEM_ACTOR_VARIABLE;
         }
         $permission = $this->permissionChecker instanceof WorkflowTransitionPermissionCheckerInterface;
 
