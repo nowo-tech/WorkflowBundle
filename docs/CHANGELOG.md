@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.5.0] - 2026-12-16](#250---2026-12-16)
 - [[2.4.0] - 2026-12-15](#240---2026-12-15)
 - [[2.3.1] - 2026-12-13](#231---2026-12-13)
 - [[2.3.0] - 2026-11-23](#230---2026-11-23)
@@ -70,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-16
+
 ### Added
 
 - Timed transitions (`timers.enabled`, off by default): a transition can fire automatically N hours or days after the subject entered its source place. Due times are stored in UTC in the new `workflow_timer` table when a database workflow changes a marking; `nowo:workflow:timers:run` (cron) or the `RunDueWorkflowTimers` Messenger message fire them through `Contract\WorkflowTimersInterface` (`runDue()`, `schedule()`, `pending()`). Each due timer is leased with a conditional `UPDATE`, so several workers or replicas fire it once; a runner that dies frees it when its lease ends. A concurrent transition by a person is a `WorkflowConflictException` (REQ-RUNTIME-003): the person gets the 409, the runner retries after `timers.retry_after`. After a downtime overdue timers fire once, the most overdue first, `timers.batch_size` per run; `timers.max_overdue_hours` drops timers that are too late. Skipped timers dispatch `Event\WorkflowTimerSkippedEvent` (`stale`, `blocked`, `not_found`, `overdue`). The host provides `Contract\WorkflowSubjectLoaderInterface`.
@@ -91,6 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Dependency floor: `symfony/workflow` `^7.4 || ^8.2.2` excludes the 8.0 to 8.2.1 releases affected by CVE-2026-151742. On Symfony 7.4, update to 7.4.27 or later as soon as it is published (the bundle cannot require it yet).
+
+[2.5.0]: https://github.com/nowo-tech/WorkflowBundle/releases/tag/v2.5.0
 
 ## [2.4.0] - 2026-12-15
 

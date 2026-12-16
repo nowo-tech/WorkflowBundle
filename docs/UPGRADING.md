@@ -4,6 +4,10 @@
 
 - [Unreleased](#unreleased)
 - [To 2.5.0](#to-250)
+  - [Schema (required)](#schema-required)
+  - [Conditions: `in` is a keyword](#conditions-in-is-a-keyword)
+  - [Locked clones: labels are editable](#locked-clones-labels-are-editable)
+  - [Optional: timed transitions, system actor, metadata, per-workflow lock](#optional-timed-transitions-system-actor-metadata-per-workflow-lock)
 - [To 2.4.0](#to-240)
   - [Runtime settings (REQ-RUNTIME-004, 2.4.0)](#runtime-settings-req-runtime-004-240)
 - [To 2.3.1](#to-231)
