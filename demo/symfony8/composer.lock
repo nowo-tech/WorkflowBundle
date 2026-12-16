@@ -1436,11 +1436,11 @@
         },
         {
             "name": "nowo-tech/workflow-bundle",
-            "version": "dev-feat/2.5.0-timed-transitions",
+            "version": "dev-chore/deps-symfony-sec-2026-12-16",
             "dist": {
                 "type": "path",
                 "url": "/var/workflow-bundle",
-                "reference": "e998d6156a6f1c3a1bc010009affdb3bf6aac56c"
+                "reference": "56e829286a67c9fd7ab6988c09ca187c8d5f8400"
             },
             "require": {
                 "doctrine/doctrine-bundle": "^2.13 || ^3.2.4",
