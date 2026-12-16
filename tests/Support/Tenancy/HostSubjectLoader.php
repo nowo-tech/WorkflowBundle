@@ -7,6 +7,7 @@ namespace Nowo\WorkflowBundle\Tests\Support\Tenancy;
 use Doctrine\Persistence\ManagerRegistry;
 use Nowo\WorkflowBundle\Contract\WorkflowSubjectLoaderInterface;
 use Nowo\WorkflowBundle\Model\WorkflowSubjectRef;
+use Nowo\WorkflowBundle\Model\WorkflowTenant;
 use Nowo\WorkflowBundle\Tests\Integration\Tenancy\Domain\TenantSubject;
 
 /**
@@ -18,9 +19,9 @@ final readonly class HostSubjectLoader implements WorkflowSubjectLoaderInterface
     {
     }
 
-    public function load(string $subjectClass, WorkflowSubjectRef $reference): ?object
+    public function load(string $subjectClass, WorkflowSubjectRef $reference, ?WorkflowTenant $tenant): ?object
     {
-        $subject = $this->doctrine->getManagerForClass($subjectClass)?->getRepository($subjectClass)->findOneBy(['uuid' => $reference->id]);
+        $subject = $this->doctrine->getManagerForClass($subjectClass)?->getRepository($subjectClass)->findOneBy(['uuid' => $reference->id]); // by UUID only: the runner checks the tenant
 
         return $subject instanceof TenantSubject ? $subject : null;
     }

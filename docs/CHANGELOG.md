@@ -79,13 +79,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Conditions: `value in [list]`, `value not in [list]` and `value in list_variable`. Literal lists hold one type, at most 50 items; `WorkflowSubjectVariables` accepts list variables of one scalar type (at most 200 items). Type mismatches are errors (the transition is blocked), like `==`.
 - Editor: timer delay and unit, metadata fields, the structure lock checkbox, the timer and metadata of places and transitions in the flow dialogs. Translations in all 7 locales.
 - `WorkflowSettings` and docs/CONFIGURATION.md list the `timers.*` and `metadata.*` keys (env-only).
+- Timer safeguards: the subject loader receives the timer's tenant, and the runner checks that the tenant, reference and class of the loaded subject are the timer's (else reason `subject_mismatch`); a loaded entity its Doctrine manager does not hold is `not_found`. Errors retry with an exponential back-off (`timers.retry_after` doubled per try, at most a day) and a timer is dropped after `timers.max_attempts` tries (default 5, reason `failed`); timers given back queue by their retry time, so failing timers never hold back healthy ones. A workflow with `runtime.concurrency` `none` refuses timers (reason `unsupported_concurrency`, listed by `nowo:workflow:lint`). The `RunDueWorkflowTimers` handler warns when it runs inside a request (route the message to an asynchronous transport).
 
 ### Changed
 
 - Locked clones (`tenancy.lock_clone_structure`): labels of places and transitions are editable; the lock is also checked when a draft is saved from the editor.
 - `psr/clock` is a dependency (the timer scheduler and runner use the Symfony `clock` service when there is one).
 - The editor keeps metadata keys it shows read-only as stored (an unticked checkbox no longer adds `false`).
-- The timer runner drops a timer as `not_found` when the subject loader returns an entity its Doctrine manager does not hold (a detached copy could not be checked for a concurrent change).
+- The flow dialogs show metadata keys and values as stored (escaped), not through the bundle's translation catalogue.
 
 ### Security
 

@@ -6,6 +6,8 @@ namespace Nowo\WorkflowBundle\Tests\Integration;
 
 use Nowo\UiKitBundle\Test\PageContractTestCase;
 use Nowo\UiKitBundle\Test\PageFixture;
+use Nowo\WorkflowBundle\Entity\WorkflowPlace;
+use Nowo\WorkflowBundle\Entity\WorkflowTransition;
 use Nowo\WorkflowBundle\Form\WorkflowDefinitionFormSection;
 use Nowo\WorkflowBundle\Service\WorkflowGraphPresenter;
 use Nowo\WorkflowBundle\Tests\Support\WorkflowPageFixtures;
@@ -225,6 +227,47 @@ final class PageContractTest extends PageContractTestCase
         self::assertMatchesRegularExpression('#<a href="/nowo_workflow_definition_transition\?id=1&amp;index=\d+" class="[^"]*" data-nowo-ui-dialog-open="workflow-flow-detail"#', $page->html, 'a transition loads into the same dialog');
         self::assertStringContainsString('href="/nowo_workflow_definition_show?id=1"', $page->html, 'full page: back to the definition');
         self::assertStringNotContainsString('data-nowo-ui-dialog-close>', $page->html, 'no dialog Close on the full page');
+    }
+
+    /**
+     * Since 2.5: host metadata is shown as stored, escaped, never looked up in a translation catalogue.
+     */
+    public function testFlowDetailShowsMetadataAsStored(): void
+    {
+        $order      = WorkflowPageFixtures::purchaseOrder();
+        $first      = $order->getPlaces()->first();
+        $transition = $order->getTransitions()->first();
+        self::assertInstanceOf(WorkflowPlace::class, $first);
+        self::assertInstanceOf(WorkflowTransition::class, $transition);
+        $first->setMetadata(['owner_team' => '<b>Ops</b>', 'tags' => ['a', 'b']]);
+        $transition->setMetadata(['notify' => true]);
+        $graph = (new WorkflowGraphPresenter())->present($order);
+        $place = $this->renderPage(new PageFixture(self::VIEWS . 'workflow_definition/flow_detail.html.twig', [
+            'page'       => WorkflowPageFixtures::factory()->flowDetail($order, $graph['places'][0]['displayLabel']),
+            'definition' => $order,
+            'graph'      => $graph,
+            'kind'       => 'place',
+            'item'       => $graph['places'][0],
+            'fragment'   => self::VIEWS . 'workflow_definition/_flow_place.html.twig',
+        ]));
+        self::assertMatchesRegularExpression('#<dt[^>]*>owner_team</dt>\s*<dd[^>]*>&lt;b&gt;Ops&lt;/b&gt;</dd>#', $place->html);
+        self::assertMatchesRegularExpression('#<dt[^>]*>tags</dt>\s*<dd[^>]*>a, b</dd>#', $place->html);
+
+        $index = 0;
+        foreach ($graph['transitions'] as $i => $item) {
+            if ($item['name'] === $transition->getName()) {
+                $index = $i;
+            }
+        }
+        $page = $this->renderPage(new PageFixture(self::VIEWS . 'workflow_definition/flow_detail.html.twig', [
+            'page'       => WorkflowPageFixtures::factory()->flowDetail($order, $graph['transitions'][$index]['displayLabel']),
+            'definition' => $order,
+            'graph'      => $graph,
+            'kind'       => 'transition',
+            'item'       => $graph['transitions'][$index],
+            'fragment'   => self::VIEWS . 'workflow_definition/_flow_transition.html.twig',
+        ]));
+        self::assertMatchesRegularExpression('#<dt[^>]*>notify</dt>\s*<dd[^>]*>true</dd>#', $page->html);
     }
 
     /**

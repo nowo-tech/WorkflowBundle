@@ -77,7 +77,9 @@ final readonly class WorkflowTimerStore
     }
 
     /**
-     * Up to $limit timers due at $now and not leased by a runner, the most overdue first.
+     * Up to $limit timers due at $now and not leased by a runner, the most overdue first. A timer given back (after a
+     * conflict or an error) ranks by its retry time, not by its original due time: failing timers queue behind the
+     * timers that became due before their retry, so they never fill a batch ahead of healthy ones.
      *
      * @return list<WorkflowTimerRow>
      */
@@ -88,7 +90,8 @@ final readonly class WorkflowTimerStore
         $qb  = $this->select()
             ->where($m['due'] . ' <= :now')
             ->andWhere('(' . $m['lease_until'] . ' IS NULL OR ' . $m['lease_until'] . ' < :now)')
-            ->orderBy($m['due'])
+            // lease_until is null (never tried) or later than due_at (a claim or a release happens after it was due).
+            ->orderBy('COALESCE(' . $m['lease_until'] . ', ' . $m['due'] . ')')
             ->addOrderBy($m['id'])
             ->setMaxResults($limit)
             ->setParameter('now', $now, Types::DATETIME_IMMUTABLE);

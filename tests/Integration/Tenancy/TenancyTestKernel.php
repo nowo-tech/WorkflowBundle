@@ -212,7 +212,11 @@ final class TenancyTestKernel extends Kernel
                 // 2.5: timed transitions, the system actor, typed metadata.
                 $services->set('app.workflow_subject_loader', HostSubjectLoader::class)->args([service('doctrine')]);
                 $services->set('clock', MockClock::class)->args(['2026-01-05 09:00:00', 'UTC'])->public();
-                $workflow['timers']   = ['enabled' => true, 'subject_loader' => 'app.workflow_subject_loader', 'batch_size' => 3];
+                $workflow['timers'] = ['enabled' => true, 'subject_loader' => 'app.workflow_subject_loader', 'batch_size' => 3];
+                if ($this->variant === 'tenancy-timers-no-concurrency') {
+                    // ZLE-I-1: timers refuse a workflow without concurrency control.
+                    $workflow['runtime']['concurrency'] = ['workflows' => ['leave' => 'none']];
+                }
                 $workflow['metadata'] = [
                     'places'      => ['sla_hours' => ['type' => 'int', 'min' => 1, 'editable_when_locked' => true], 'color' => ['type' => 'string', 'max_length' => 16]],
                     'transitions' => ['topics' => ['type' => 'list', 'max_items' => 3, 'editable_when_locked' => true], 'notify' => ['type' => 'bool']],

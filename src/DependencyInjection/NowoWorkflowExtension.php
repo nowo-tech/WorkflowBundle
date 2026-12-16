@@ -513,7 +513,7 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
      * Since 2.5: timed transitions (`timers`). Off by default: nothing is registered, the editor shows no timer field and
      * WorkflowTimersInterface does not exist.
      *
-     * @param array{enabled: bool, subject_loader: string|null, batch_size: int, lease_seconds: int, retry_after: int, max_overdue_hours: int, actor: string} $timers
+     * @param array{enabled: bool, subject_loader: string|null, batch_size: int, lease_seconds: int, retry_after: int, max_overdue_hours: int, actor: string, max_attempts: int} $timers
      */
     private function registerTimers(ContainerBuilder $container, array $timers): void
     {
@@ -547,11 +547,12 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
                 $timers['retry_after'],
                 $timers['max_overdue_hours'],
                 $timers['actor'],
+                $timers['max_attempts'],
             ]);
         $container->setAlias(WorkflowTimersInterface::class, WorkflowTimerRunner::class);
         // Used only when Messenger is installed (the handler has no Messenger type).
         $container->register(RunDueWorkflowTimersHandler::class, RunDueWorkflowTimersHandler::class)
-            ->setArguments([new Reference(WorkflowTimersInterface::class)])
+            ->setArguments([new Reference(WorkflowTimersInterface::class), new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE), $logger])
             ->addTag('messenger.message_handler', ['handles' => RunDueWorkflowTimers::class]);
     }
 

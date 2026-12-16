@@ -30,6 +30,7 @@ use Throwable;
 
 use function bin2hex;
 use function class_exists;
+use function is_a;
 use function max;
 use function min;
 use function random_bytes;
@@ -43,15 +44,22 @@ use function usort;
  * 1. leases it for `timers.lease_seconds` with one conditional UPDATE: another worker or replica that read the same
  *    row gets nothing (`contended`); a runner that dies keeps it leased until the lease ends, then another one takes
  *    it over;
- * 2. drops it when it is due longer ago than `timers.max_overdue_hours` (if set), or when the subject loader finds no
- *    subject managed by Doctrine ({@see WorkflowTimerSkippedEvent});
+ * 2. drops it when it is due longer ago than `timers.max_overdue_hours` (if set), when the subject loader finds no
+ *    subject managed by Doctrine, or one whose tenant, reference or class is not the timer's
+ *    ({@see WorkflowTimerSkippedEvent});
  * 3. refreshes the subject from its entity manager, then, in one transaction on its connection, applies the transition
  *    as the system actor `system:<timers.actor>` ({@see WorkflowApplicator::applyTimed()}: still in the source place,
  *    the version that runs still has the timer, guards pass, REQ-RUNTIME-003 check of the marking) and flushes that
  *    manager. The timers of the new marking start in the same transaction (on the definitions' connection);
  * 4. a concurrent change of the subject ({@see WorkflowConflictException}, e.g. a person applied a transition at the
- *    same moment) or an error rolls back, gives the timer back and retries it after `timers.retry_after` seconds.
- *    The application's entity manager is never cleared: a manager the failed flush closed is reset, as apply*() does.
+ *    same moment) rolls back, gives the timer back and retries it after `timers.retry_after` seconds. An error rolls
+ *    back too and retries with an exponential back-off (`retry_after` doubled per attempt, at most a day); a timer that
+ *    reached `timers.max_attempts` tries is dropped (reason `failed`). A timer given back waits behind the timers due
+ *    before its retry time, so failing rows never hold back healthy ones. The application's entity manager is never
+ *    cleared: a manager the failed flush closed is reset, as apply*() does.
+ *
+ * A workflow without concurrency control (`runtime.concurrency` `none`) cannot tell a person's concurrent transition
+ * from its own: its timers are dropped (reason `unsupported_concurrency`, and nowo:workflow:lint lists them).
  *
  * Catch-up after a downtime: every overdue timer fires once, on the next runs, `timers.batch_size` at a time, the most
  * overdue first. Nothing is replayed: a timer belongs to one stay in a place, and the timers of the place the transition
@@ -64,6 +72,9 @@ use function usort;
  */
 final readonly class WorkflowTimerRunner implements WorkflowTimersInterface
 {
+    /** Longest back-off of a failing timer, in seconds. */
+    public const MAX_BACKOFF_SECONDS = 86400;
+
     public function __construct(
         private WorkflowTimerStore $store,
         private WorkflowApplicator $applicator,
@@ -81,6 +92,7 @@ final readonly class WorkflowTimerRunner implements WorkflowTimersInterface
         private int $retryAfterSeconds = 60,
         private int $maxOverdueHours = 0,
         private string $actor = 'workflow_timer',
+        private int $maxAttempts = 5,
     ) {
     }
 
@@ -106,11 +118,17 @@ final readonly class WorkflowTimerRunner implements WorkflowTimersInterface
 
                 continue;
             } catch (Throwable $exception) {
-                $this->store->release($row->id, $owner, $now->modify('+' . $this->retryAfterSeconds . ' seconds'));
-                $this->logger?->error('Workflow timer of "{workflow}" / "{transition}" failed; retried later.', ['bundle' => 'NowoWorkflowBundle', 'workflow' => $row->workflowSlug, 'transition' => $row->transition, 'exception' => $exception::class]);
                 ++$count['failed'];
+                // The claim counted this try: $row->attempts is the count before it.
+                $attempt = $row->attempts + 1;
+                if ($attempt < $this->maxAttempts) {
+                    $this->store->release($row->id, $owner, $now->modify('+' . $this->backoff($attempt) . ' seconds'));
+                    $this->logger?->error('Workflow timer of "{workflow}" / "{transition}" failed (try {attempt} of {max}); retried later.', ['bundle' => 'NowoWorkflowBundle', 'workflow' => $row->workflowSlug, 'transition' => $row->transition, 'attempt' => $attempt, 'max' => $this->maxAttempts, 'exception' => $exception::class]);
 
-                continue;
+                    continue;
+                }
+                $this->logger?->error('Workflow timer of "{workflow}" / "{transition}" failed {max} times; dropped.', ['bundle' => 'NowoWorkflowBundle', 'workflow' => $row->workflowSlug, 'transition' => $row->transition, 'max' => $this->maxAttempts, 'exception' => $exception::class]);
+                $outcome = WorkflowTimerSkippedEvent::REASON_FAILED;
             }
             $this->store->deleteClaimed($row->id, $owner);
             if ($outcome === WorkflowApplicator::TIMED_FIRED) {
@@ -169,7 +187,7 @@ final readonly class WorkflowTimerRunner implements WorkflowTimersInterface
         if ($this->maxOverdueHours > 0 && $row->dueAt < $now->modify('-' . $this->maxOverdueHours . ' hours')) {
             return WorkflowTimerSkippedEvent::REASON_OVERDUE;
         }
-        $subject = class_exists($row->subjectClass) ? $this->loader->load($row->subjectClass, new WorkflowSubjectRef($row->subjectRef)) : null;
+        $subject = class_exists($row->subjectClass) ? $this->loader->load($row->subjectClass, new WorkflowSubjectRef($row->subjectRef), WorkflowTenant::fromStorageKey($row->tenantKey)) : null;
         /** @var class-string|null $class */
         $class   = $subject !== null ? SubjectClass::real($subject) : null;
         $manager = $class !== null ? $this->doctrine?->getManagerForClass($class) : null;
@@ -177,6 +195,15 @@ final readonly class WorkflowTimerRunner implements WorkflowTimersInterface
             // A subject its manager does not hold (none, or a detached copy) could not be stored nor checked for a
             // concurrent change (REQ-RUNTIME-003): the loader must return the managed entity.
             return WorkflowTimerSkippedEvent::REASON_NOT_FOUND;
+        }
+        // The loader is host code: never fire a timer on another tenant's (or another) subject than the one it was
+        // started for.
+        if (!is_a($subject, $row->subjectClass)
+            || WorkflowTenant::storageKey($this->tenancy->tenantOf($subject, $row->workflowSlug)) !== $row->tenantKey
+            || $this->tenancy->referenceOf($subject, $row->workflowSlug)?->id !== $row->subjectRef) {
+            $this->logger?->warning('Workflow timer of "{workflow}" / "{transition}": the subject loader returned another subject than the timer\'s; dropped.', ['bundle' => 'NowoWorkflowBundle', 'workflow' => $row->workflowSlug, 'transition' => $row->transition]);
+
+            return WorkflowTimerSkippedEvent::REASON_SUBJECT_MISMATCH;
         }
         // The marking the runner checks is the stored one (a long-running worker may hold an old copy).
         $manager->refresh($subject);
@@ -207,6 +234,14 @@ final readonly class WorkflowTimerRunner implements WorkflowTimersInterface
         $this->audit?->dispatchPending();
 
         return WorkflowApplicator::TIMED_FIRED;
+    }
+
+    /**
+     * Seconds before try $attempt + 1 of a failing timer: `retry_after` doubled per failed try, at most a day.
+     */
+    private function backoff(int $attempt): int
+    {
+        return (int) min(self::MAX_BACKOFF_SECONDS, $this->retryAfterSeconds * (2 ** min(20, $attempt - 1)));
     }
 
     private function now(): DateTimeImmutable

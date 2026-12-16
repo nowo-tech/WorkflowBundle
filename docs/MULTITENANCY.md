@@ -189,6 +189,12 @@ version the copy came from; at runtime a diverged copy is not used for new subje
 the template version it was cloned from even if a later template version is unlocked (clone again to follow it).
 `WorkflowVersioning::isStrictlyLocked()` tells whether a definition is under this lock.
 
+The comparison is always with the **template version the copy was cloned from**, not with the template's current
+version. Turning the lock on in a newer template version locks the existing copies at once (they are compared with
+their own source version), but any other change to the template (a stricter permission, a removed transition, a new
+timer, a changed metadata value) reaches a copy only when the tenant clones the template again. Copies cloned before
+that keep running their own version until then.
+
 ## Translatable labels
 
 Since 1.16 a place and a transition have, next to the plain label, an optional **translation key** and **domain**

@@ -73,6 +73,12 @@ final class WorkflowApplicator
     public const TIMED_BLOCKED = 'blocked';
 
     /**
+     * {@see applyTimed()} outcome: the workflow runs without concurrency control (`runtime.concurrency` `none`), so a
+     * timer could overwrite a person's concurrent transition; timers refuse it.
+     */
+    public const TIMED_UNSUPPORTED = 'unsupported_concurrency';
+
+    /**
      * Creates the applicator with the registry, repository, resolver and entity manager.
      *
      * With $flushAfterApply false (config nowo_workflow.runtime.flush_after_apply, the default since 2.0) apply*() only
@@ -168,7 +174,8 @@ final class WorkflowApplicator
      *
      * The subject must still be in the transition's source place(s) and the version that runs (its pinned version)
      * must still have that timer, else nothing is applied ({@see self::TIMED_STALE}). A guard that blocks the
-     * transition leaves the subject unchanged ({@see self::TIMED_BLOCKED}). The workflow context carries
+     * transition leaves the subject unchanged ({@see self::TIMED_BLOCKED}). A workflow without concurrency control is
+     * refused before anything is read ({@see self::TIMED_UNSUPPORTED}). The workflow context carries
      * {@see self::CONTEXT_AUTOMATIC} and {@see self::CONTEXT_TIMER}.
      *
      * @throws WorkflowConflictException when a concurrent write changed the subject (nothing committed)
@@ -179,6 +186,9 @@ final class WorkflowApplicator
      */
     public function applyTimed(object $subject, string $workflowSlug, string $transitionName): string
     {
+        if ($this->concurrency->modeFor($workflowSlug) === WorkflowConcurrencyMode::None) {
+            return self::TIMED_UNSUPPORTED;
+        }
         $definition = $this->definitionFor($subject, $workflowSlug);
         $this->assertSubjectSupported($subject, $definition);
         $definition = $this->locator?->ensurePinned($subject, $definition) ?? $definition;

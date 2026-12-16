@@ -36,7 +36,7 @@ final class TimersAndMetadataConfigurationTest extends TestCase
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [[]]);
 
-        self::assertSame(['enabled' => false, 'subject_loader' => null, 'batch_size' => 100, 'lease_seconds' => 300, 'retry_after' => 60, 'max_overdue_hours' => 0, 'actor' => 'workflow_timer'], $config['timers']);
+        self::assertSame(['enabled' => false, 'subject_loader' => null, 'batch_size' => 100, 'lease_seconds' => 300, 'retry_after' => 60, 'max_attempts' => 5, 'max_overdue_hours' => 0, 'actor' => 'workflow_timer'], $config['timers']);
         self::assertSame(['places' => [], 'transitions' => []], $config['metadata']);
     }
 
@@ -93,7 +93,7 @@ final class TimersAndMetadataConfigurationTest extends TestCase
         self::assertTrue($off->hasAlias(WorkflowSystemActorInterface::class));
         self::assertTrue($off->hasDefinition(WorkflowMetadataSchema::class));
 
-        $on = $this->load(['timers' => ['enabled' => true, 'subject_loader' => 'app.loader', 'batch_size' => 7], 'tenancy' => ['tenant_resolver' => 'app.t', 'subject_reference_resolver' => 'app.r', 'ui' => ['tenant_resolver' => 'app.t', 'action_checker' => 'app.t']]]);
+        $on = $this->load(['timers' => ['enabled' => true, 'subject_loader' => 'app.loader', 'batch_size' => 7, 'max_attempts' => 9], 'tenancy' => ['tenant_resolver' => 'app.t', 'subject_reference_resolver' => 'app.r', 'ui' => ['tenant_resolver' => 'app.t', 'action_checker' => 'app.t']]]);
         self::assertTrue($on->getParameter('nowo_workflow.timers.enabled'));
         foreach ([WorkflowTimerStore::class, TimerScheduleSubscriber::class, WorkflowTimerRunner::class, RunDueWorkflowTimersHandler::class] as $id) {
             self::assertTrue($on->hasDefinition($id), $id);
@@ -101,6 +101,7 @@ final class TimersAndMetadataConfigurationTest extends TestCase
         self::assertSame(WorkflowTimerRunner::class, (string) $on->getAlias(WorkflowTimersInterface::class));
         self::assertSame('app.loader', (string) $on->getDefinition(WorkflowTimerRunner::class)->getArgument(5));
         self::assertSame(7, $on->getDefinition(WorkflowTimerRunner::class)->getArgument(11));
+        self::assertSame(9, $on->getDefinition(WorkflowTimerRunner::class)->getArgument(16));
         self::assertSame([['handles' => RunDueWorkflowTimers::class]], $on->getDefinition(RunDueWorkflowTimersHandler::class)->getTag('messenger.message_handler'));
         self::assertTrue($on->getDefinition(TimerScheduleSubscriber::class)->hasTag('kernel.event_subscriber'));
     }

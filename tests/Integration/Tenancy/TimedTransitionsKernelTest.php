@@ -35,13 +35,16 @@ use Nowo\WorkflowBundle\Tests\Support\Tenancy\HostSubjectLoader;
 use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimers;
 use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimersHandler;
 use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
+use Nowo\WorkflowBundle\Timer\WorkflowTimerRow;
 use Nowo\WorkflowBundle\Timer\WorkflowTimerRunner;
 use Nowo\WorkflowBundle\Timer\WorkflowTimerStore;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use RuntimeException;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
@@ -379,7 +382,7 @@ final class TimedTransitionsKernelTest extends TestCase
             {
             }
 
-            public function load(string $subjectClass, WorkflowSubjectRef $reference): object
+            public function load(string $subjectClass, WorkflowSubjectRef $reference, ?WorkflowTenant $tenant): object
             {
                 return $this->subject;
             }
@@ -399,7 +402,7 @@ final class TimedTransitionsKernelTest extends TestCase
         self::clock($kernel)->sleep(13 * 3600);
 
         $failing = new class implements WorkflowSubjectLoaderInterface {
-            public function load(string $subjectClass, WorkflowSubjectRef $reference): ?object
+            public function load(string $subjectClass, WorkflowSubjectRef $reference, ?WorkflowTenant $tenant): ?object
             {
                 throw new RuntimeException('secret detail');
             }
@@ -415,6 +418,104 @@ final class TimedTransitionsKernelTest extends TestCase
         $tester = new CommandTester(new RunTimersCommand($this->timers($kernel)));
         self::assertSame(0, $tester->execute(['--limit' => '5']));
         self::assertStringContainsString('Fired: 1, skipped: 0, conflicts: 0, failed: 0', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function aFailingTimerBacksOffQueuesBehindHealthyOnesAndIsDroppedAfterMaxAttempts(): void
+    {
+        $this->kernel = $kernel = self::boot('tenancy-timers');
+        $this->seedTimedTemplate($kernel);
+        $first = self::persistLeave($kernel, new LeaveRequest('leave-1', 'org-a', 5));
+        self::applicator($kernel)->apply($first, 'leave', 'submit');
+        self::clock($kernel)->sleep(30);
+        $second = self::persistLeave($kernel, new LeaveRequest('leave-2', 'org-a', 5));
+        self::applicator($kernel)->apply($second, 'leave', 'submit');
+
+        $failing = new class implements WorkflowSubjectLoaderInterface {
+            public function load(string $subjectClass, WorkflowSubjectRef $reference, ?WorkflowTenant $tenant): object
+            {
+                throw new RuntimeException('poison');
+            }
+        };
+        $reasons    = [];
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(WorkflowTimerSkippedEvent::class, static function (WorkflowTimerSkippedEvent $event) use (&$reasons): void {
+            $reasons[] = $event->subjectRef . ':' . $event->reason;
+        });
+        $runner = $this->runner($kernel, loader: $failing, dispatcher: $dispatcher, maxAttempts: 3);
+        $store  = $this->store($kernel);
+
+        // 12 h after leave-1 entered "submitted" only its escalation is due: try 1 fails, retried after retry_after.
+        self::clock($kernel)->sleep(12 * 3600 - 20);
+        self::assertSame([1, []], [$runner->runDue(1)->failed, $reasons]);
+
+        // Once both are due, the healthy timer (due before leave-1's retry time) comes first.
+        self::clock($kernel)->sleep(70);
+        self::assertSame(['leave-2', 'leave-1'], array_map(static fn (WorkflowTimerRow $row): string => $row->subjectRef, $store->due(self::clock($kernel)->now(), 10)));
+        self::assertSame(2, $runner->runDue()->failed, 'try 2 of leave-1 (back-off 120 s), try 1 of leave-2 (60 s)');
+
+        // Back-off: leave-1 waits 120 s now, not 60.
+        self::clock($kernel)->sleep(61);
+        self::assertSame(['leave-2'], array_map(static fn (WorkflowTimerRow $row): string => $row->subjectRef, $store->due(self::clock($kernel)->now(), 10)));
+        self::clock($kernel)->sleep(60);
+
+        // Try 3 of leave-1 reaches max_attempts: dropped (reason failed), never retried.
+        $result = $runner->runDue();
+        self::assertSame([2, ['failed' => 1]], [$result->failed, $result->skipped]);
+        self::assertSame(['leave-1:failed'], $reasons);
+        self::assertSame(['expire'], array_map(static fn (WorkflowTimerRow $row): string => $row->transition, $store->forSubject('org-a', 'leave', 'leave-1')), 'the escalation is gone, the 3-day expiry still runs');
+    }
+
+    #[Test]
+    public function aLoaderThatReturnsAnotherSubjectIsRefused(): void
+    {
+        $this->kernel = $kernel = self::boot('tenancy-timers');
+        $this->seedTimedTemplate($kernel);
+        $leave = self::persistLeave($kernel, new LeaveRequest('leave-1', 'org-a', 5));
+        self::applicator($kernel)->apply($leave, 'leave', 'submit');
+        $other = self::persistLeave($kernel, new LeaveRequest('leave-9', 'org-b', 5));
+        self::clock($kernel)->sleep(13 * 3600);
+
+        // The loader gets the timer's tenant; a host bug that returns another tenant's subject fires nothing.
+        $loader = new class($other) implements WorkflowSubjectLoaderInterface {
+            /** @var list<string|null> */
+            public array $tenants = [];
+
+            public function __construct(private readonly object $subject)
+            {
+            }
+
+            public function load(string $subjectClass, WorkflowSubjectRef $reference, ?WorkflowTenant $tenant): object
+            {
+                $this->tenants[] = $tenant?->key;
+
+                return $this->subject;
+            }
+        };
+        $result = $this->runner($kernel, loader: $loader)->runDue();
+        self::assertSame([0, ['subject_mismatch' => 1]], [$result->fired, $result->skipped]);
+        self::assertSame(['org-a'], $loader->tenants);
+        self::assertSame(['submitted', 'requested'], [self::findLeave($kernel, 'leave-1')?->getStatus(), self::findLeave($kernel, 'leave-9')?->getStatus()]);
+        self::assertStringContainsString('another subject', json_encode(self::service($kernel, RecordingLogger::class, 'logger')->records, JSON_THROW_ON_ERROR));
+    }
+
+    #[Test]
+    public function aWorkflowWithoutConcurrencyControlRefusesTimers(): void
+    {
+        $this->kernel = $kernel = self::boot('tenancy-timers-no-concurrency');
+        $this->seedTimedTemplate($kernel);
+        $leave = self::persistLeave($kernel, new LeaveRequest('leave-1', 'org-a', 5));
+        self::applicator($kernel)->apply($leave, 'leave', 'submit');
+        self::clock($kernel)->sleep(13 * 3600);
+
+        $result = $this->timers($kernel)->runDue();
+        self::assertSame([0, ['unsupported_concurrency' => 1]], [$result->fired, $result->skipped]);
+        self::assertSame('submitted', self::findLeave($kernel, 'leave-1')?->getStatus());
+
+        // nowo:workflow:lint lists every timed transition of that workflow.
+        $lint = new CommandTester((new Application($kernel))->find('nowo:workflow:lint'));
+        self::assertSame(Command::FAILURE, $lint->execute([]));
+        self::assertStringContainsString('runs with runtime.concurrency "none"', $lint->getDisplay());
     }
 
     #[Test]
@@ -487,7 +588,7 @@ final class TimedTransitionsKernelTest extends TestCase
         return self::service($kernel, MockClock::class, 'clock');
     }
 
-    private function runner(TenancyTestKernel $kernel, ?WorkflowSubjectLoaderInterface $loader = null, ?EventDispatcherInterface $dispatcher = null, int $maxOverdueHours = 0, ?TenancyContext $tenancy = null): WorkflowTimerRunner
+    private function runner(TenancyTestKernel $kernel, ?WorkflowSubjectLoaderInterface $loader = null, ?EventDispatcherInterface $dispatcher = null, int $maxOverdueHours = 0, ?TenancyContext $tenancy = null, int $maxAttempts = 5): WorkflowTimerRunner
     {
         $doctrine = self::service($kernel, ManagerRegistry::class, 'doctrine');
 
@@ -504,6 +605,7 @@ final class TimedTransitionsKernelTest extends TestCase
             self::clock($kernel),
             self::service($kernel, RecordingLogger::class, 'logger'),
             maxOverdueHours: $maxOverdueHours,
+            maxAttempts: $maxAttempts,
         );
     }
 

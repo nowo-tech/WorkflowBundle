@@ -371,7 +371,8 @@ nowo_workflow:
         subject_loader: App\Workflow\SubjectLoader   # WorkflowSubjectLoaderInterface: reference -> managed entity
         batch_size: 100          # timers fired per run (1..1000)
         lease_seconds: 300       # a claimed timer is reserved for one runner this long (10..3600)
-        retry_after: 60          # a timer that hit a conflict or an error is tried again this many seconds later
+        retry_after: 60          # a timer that hit a conflict is tried again this many seconds later (an error: doubled per try)
+        max_attempts: 5          # a timer that failed this many tries is dropped (reason "failed") (1..100)
         max_overdue_hours: 0     # 0 = always catch up; N = a timer more than N hours late is dropped
         actor: workflow_timer    # the system actor id is "system:workflow_timer"
 ```
@@ -385,13 +386,24 @@ nowo_workflow:
   [system actor](#system-actor-25). Guards still apply: a permission checker or a condition can refuse it. A timer whose
   subject is no longer in the place is dropped as `stale`; one whose transition is not enabled at the due time (a guard
   says no) is dropped as `blocked` (it is **not** retried: enter the place again to start it again). Each skip
-  dispatches `Event\WorkflowTimerSkippedEvent` (reasons `stale`, `blocked`, `not_found`, `overdue`).
+  dispatches `Event\WorkflowTimerSkippedEvent` (reasons `stale`, `blocked`, `not_found`, `overdue`,
+  `subject_mismatch`, `failed`, `unsupported_concurrency`).
 - **Audit.** An applied timed transition dispatches `WorkflowTransitionAppliedEvent` after the commit with
   `systemActor: true` and `timed: true`; the actor id is `system:<timers.actor>`.
 - **Concurrency (REQ-RUNTIME-003).** The runner applies the transition through the same concurrency guard as a person:
   if someone applies a transition to the same subject at the same moment, one of them gets a
   `WorkflowConflictException` (409 in the UI). A runner that loses keeps the timer and tries again after `retry_after`;
-  a person that loses gets the 409 and the page reloads the new state.
+  a person that loses gets the 409 and the page reloads the new state. A workflow with `runtime.concurrency` `none`
+  cannot tell those apart, so **timers refuse it**: its due timers are dropped with the reason
+  `unsupported_concurrency`, and `nowo:workflow:lint` lists every timed transition of such a workflow. Use `lock`
+  (default) or `optimistic` for workflows with timers.
+- **Errors.** An unexpected error (the loader throws, a flush fails) rolls back and retries with an exponential
+  back-off: `retry_after`, then twice that, four times that, ... (at most a day). Every try counts (a lease that ran
+  out included); after `max_attempts` tries a failing timer is dropped with the reason `failed`. A timer given back
+  queues by its retry time, not by its original due time, so failing timers never fill a batch ahead of healthy ones.
+- **Tenants.** The loader receives the tenant the timer was started in; look the subject up within it. The runner
+  checks the tenant, the reference and the class of what the loader returns, and drops the timer with the reason
+  `subject_mismatch` (and a warning) when they are not the timer's.
 - A transition is either **automatic** (fires as soon as it is enabled) or **timed**, not both.
 - Timers need subjects managed by Doctrine: the runner flushes and commits the subject's own entity manager (never
   clears it, never touches other entities' changes in a separate request). The loader must return the entity or null.
@@ -399,14 +411,16 @@ nowo_workflow:
 ```php
 use Nowo\WorkflowBundle\Contract\WorkflowSubjectLoaderInterface;
 use Nowo\WorkflowBundle\Model\WorkflowSubjectRef;
+use Nowo\WorkflowBundle\Model\WorkflowTenant;
 
 final class SubjectLoader implements WorkflowSubjectLoaderInterface
 {
     public function __construct(private readonly EntityManagerInterface $em) {}
 
-    public function load(string $subjectClass, WorkflowSubjectRef $reference): ?object
+    public function load(string $subjectClass, WorkflowSubjectRef $reference, ?WorkflowTenant $tenant): ?object
     {
-        return $this->em->find($subjectClass, $reference->id); // null = the subject is gone: the timer is dropped
+        // null = the subject is gone: the timer is dropped. Look it up within the timer's tenant.
+        return $this->em->getRepository($subjectClass)->findOneBy(['id' => $reference->id, 'organization' => $tenant?->key]);
     }
 }
 ```
@@ -423,6 +437,9 @@ Nothing fires until something calls `WorkflowTimersInterface::runDue()`. Pick on
   The exit code is 1 when a timer failed with an unexpected error (it is retried later).
 - **Messenger / Symfony Scheduler:** dispatch `Nowo\WorkflowBundle\Timer\RunDueWorkflowTimers` (e.g. a
   `RecurringMessage::every('1 minute', new RunDueWorkflowTimers())` in your schedule); the bundle registers its handler.
+  **Route it to an asynchronous transport, never handle it on a `sync://` transport inside a request:** the runner
+  flushes and commits the subjects' entity manager, which inside a request would also write whatever the request has
+  pending. The handler logs a warning when it runs while a request is on the stack.
 
 Several workers, replicas or overlapping cron runs are safe: each due row is **claimed** with a conditional `UPDATE`
 (a lease of `lease_seconds`), so exactly one runner fires it; a runner that crashes mid-run leaves a lease that expires

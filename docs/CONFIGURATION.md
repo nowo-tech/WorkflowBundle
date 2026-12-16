@@ -421,6 +421,7 @@ An empty field keeps the configured value. A stored value replaces `web_ui.list_
 | `timers.batch_size` | int | `100` | no | yes | resource limit / timeout / rate limit / batch size |
 | `timers.enabled` | bool | `false` | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |
 | `timers.lease_seconds` | int | `300` | no | yes | resource limit / timeout / rate limit / batch size |
+| `timers.max_attempts` | int | `5` | no | yes | resource limit / timeout / rate limit / batch size |
 | `timers.max_overdue_hours` | int | `0` | no | yes | resource limit / timeout / rate limit / batch size |
 | `timers.retry_after` | int | `60` | no | yes | resource limit / timeout / rate limit / batch size |
 | `timers.subject_loader` | string | - | no | yes | compile-time wiring: whether a service, listener, route, mapping or class exists, or which one |

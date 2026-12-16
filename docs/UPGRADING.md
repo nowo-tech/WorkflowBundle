@@ -155,6 +155,9 @@ transitions and their source / target places stay read-only. The editor also che
 All off by default; see [USAGE](USAGE.md#timed-transitions-25) and [MULTITENANCY](MULTITENANCY.md#locked-clones).
 `WorkflowTransitionAppliedEvent` has two new trailing constructor arguments (`systemActor`, `timed`, default false):
 listeners keep working; code that builds the event itself keeps compiling.
+Before turning timers on: workflows with timers must run with `runtime.concurrency` `lock` (default) or `optimistic`
+(timers of a `none` workflow are dropped, `nowo:workflow:lint` lists them); route `RunDueWorkflowTimers` to an
+asynchronous Messenger transport, not `sync://`.
 
 ## To 2.4.0
 
