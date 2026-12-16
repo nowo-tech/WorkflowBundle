@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\WorkflowBundle\Command;
 
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
 use Nowo\WorkflowBundle\Service\WorkflowShapeValidator;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -20,8 +21,9 @@ use function sprintf;
 /**
  * Lists the stored definitions (every tenant and version) whose transitions FrameworkBundle would refuse
  * (nowo:workflow:lint, since 1.15.2): a transition without source or target place, or a state machine transition with
- * several target places. 1.15.x still runs them (with a deprecation); 1.16.0 refuses to build them. Exit code 1 when
- * one is found.
+ * several target places. 1.15.x still runs them (with a deprecation); 1.16.0 refuses to build them. Since 2.5 also a
+ * timer out of range or on an automatic transition, and metadata that does not fit the schema. Exit code 1 when one is
+ * found.
  */
 #[AsCommand(
     name: 'nowo:workflow:lint',
@@ -32,8 +34,12 @@ final class LintCommand extends Command
     /** Definitions loaded at a time. */
     public const BATCH = 50;
 
+    /**
+     * @param WorkflowMetadataSchema|null $metadataSchema since 2.5: metadata that does not fit the schema is listed too
+     */
     public function __construct(
         private readonly WorkflowDefinitionRepository $repository,
+        private readonly ?WorkflowMetadataSchema $metadataSchema = null,
     ) {
         parent::__construct();
     }
@@ -48,7 +54,7 @@ final class LintCommand extends Command
             /** @var list<WorkflowDefinition> $definitions */
             $definitions = $this->repository->findBy(['id' => $chunk], ['id' => 'ASC']);
             foreach ($definitions as $definition) {
-                foreach (WorkflowShapeValidator::violations($definition) as $violation) {
+                foreach ([...WorkflowShapeValidator::violations($definition), ...($this->metadataSchema?->violations($definition) ?? [])] as $violation) {
                     $rows[] = [(string) $definition->getId(), $definition->getSlug(), $definition->getTenantKey() === '' ? '(template)' : $definition->getTenantKey(), (string) $definition->getVersion(), $definition->getStatus()->value, $violation];
                 }
             }

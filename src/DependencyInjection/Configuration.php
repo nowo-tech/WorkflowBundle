@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Nowo\WorkflowBundle\DependencyInjection;
 
 use InvalidArgumentException;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataField;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
+use Nowo\WorkflowBundle\Model\WorkflowActorRef;
 use Nowo\WorkflowBundle\Search\WorkflowRequestSearchCriteria;
 use Nowo\WorkflowBundle\Search\WorkflowRequestSearchOptions;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
@@ -14,8 +17,10 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 use function array_key_exists;
+use function count;
 use function is_array;
 use function is_string;
+use function preg_match;
 use function sprintf;
 
 /**
@@ -146,6 +151,8 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->append($this->tenancyNode())
                 ->append($this->guardsNode())
+                ->append($this->timersNode())
+                ->append($this->metadataNode())
                 ->append($this->searchKitNode())
                 ->arrayNode('audit')
                     ->info('Since 1.15: WorkflowTransitionAppliedEvent after the commit of every applied transition (ids only; forward it to an audit log). Requires doctrine/dbal 4.')
@@ -202,6 +209,11 @@ final class Configuration implements ConfigurationInterface
                     && ($config['web_ui']['enabled'] ?? true) === true
                     && (!is_string($config['tenancy']['ui']['tenant_resolver'] ?? null) || !is_string($config['tenancy']['ui']['action_checker'] ?? null)))
                 ->thenInvalid('With tenancy (nowo_workflow.tenancy.tenant_resolver) and the Workflow UI enabled, set nowo_workflow.tenancy.ui.tenant_resolver and nowo_workflow.tenancy.ui.action_checker (or disable web_ui): the UI must know the tenant of each request and who may view, edit and publish (deny by default).')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (array $config): bool => ($config['timers']['enabled'] ?? false) === true
+                    && (!is_string($config['timers']['subject_loader'] ?? null) || !is_string($config['tenancy']['subject_reference_resolver'] ?? null)))
+                ->thenInvalid('nowo_workflow.timers.enabled needs nowo_workflow.timers.subject_loader and nowo_workflow.tenancy.subject_reference_resolver: a timer is stored by the subject\'s reference and fired on the subject it loads.')
             ->end();
 
         return $treeBuilder;
@@ -265,6 +277,91 @@ final class Configuration implements ConfigurationInterface
                     ->min(0)
                     ->max(100)
                 ->end()
+            ->end();
+
+        return $node;
+    }
+
+    /**
+     * Since 2.5: timed transitions ("after N hours / days in a place"), fired by nowo:workflow:timers:run or the
+     * RunDueWorkflowTimers Messenger message (docs/USAGE.md, "Timed transitions").
+     */
+    private function timersNode(): ArrayNodeDefinition
+    {
+        $node = (new TreeBuilder('timers'))->getRootNode();
+        $node
+            ->info('Since 2.5: transitions applied automatically, by a system actor, N hours or days after the subject entered their source place. Needs tenancy.subject_reference_resolver and a subject_loader.')
+            ->addDefaultsIfNotSet()
+            ->children()
+                ->booleanNode('enabled')->defaultFalse()->info('true = timer fields in the editor, timers started on every marking change, WorkflowTimersInterface and nowo:workflow:timers:run.')->end()
+                ->append($this->serviceIdNode('subject_loader', 'Service id implementing WorkflowSubjectLoaderInterface (the subject of a reference). Required when enabled.'))
+                ->integerNode('batch_size')->defaultValue(100)->min(1)->max(1000)->info('Most due timers one run handles (the most overdue first); also the catch-up rate after a downtime.')->end()
+                ->integerNode('lease_seconds')->defaultValue(300)->min(10)->max(3600)->info('How long a runner holds a due timer: a runner that dies frees it after this.')->end()
+                ->integerNode('retry_after')->defaultValue(60)->min(1)->max(86400)->info('Seconds before a timer given back after a concurrent change or an error is tried again.')->end()
+                ->integerNode('max_overdue_hours')->defaultValue(0)->min(0)->max(87600)->info('0 = a late timer always fires (once, on the next run). Otherwise a timer due longer ago than this is dropped (WorkflowTimerSkippedEvent, reason overdue).')->end()
+                ->scalarNode('actor')->defaultValue('workflow_timer')->cannotBeEmpty()->info('Name of the system actor of timed transitions (actor id system:<name>).')
+                    ->validate()
+                        ->ifTrue(static fn (mixed $name): bool => !is_string($name) || preg_match(WorkflowActorRef::SYSTEM_NAME_PATTERN, $name) !== 1)
+                        ->thenInvalid('nowo_workflow.timers.actor is 1 to 64 lower-case letters, digits, "_", "." or "-".')
+                    ->end()
+                ->end()
+            ->end();
+
+        return $node;
+    }
+
+    /**
+     * Since 2.5: the typed metadata editors may set on places and transitions.
+     */
+    private function metadataNode(): ArrayNodeDefinition
+    {
+        $node = (new TreeBuilder('metadata'))->getRootNode();
+        $node
+            ->info('Since 2.5: typed metadata of places and transitions (e.g. a topic, a list of codes), validated in the editor, when a version is published and when it is loaded. Keys: lower-case identifiers, not label* or nowo_*.')
+            ->addDefaultsIfNotSet()
+            ->children()
+                ->append($this->metadataScopeNode('places'))
+                ->append($this->metadataScopeNode('transitions'))
+            ->end();
+
+        return $node;
+    }
+
+    private function metadataScopeNode(string $scope): ArrayNodeDefinition
+    {
+        $node = (new TreeBuilder($scope))->getRootNode();
+        $node
+            ->info(sprintf('Metadata keys of %s (at most %d).', $scope, WorkflowMetadataSchema::MAX_KEYS))
+            ->useAttributeAsKey('key')
+            ->arrayPrototype()
+                ->children()
+                    ->enumNode('type')->values(WorkflowMetadataField::TYPES)->defaultValue('string')->end()
+                    ->integerNode('max_length')->defaultValue(255)->min(1)->max(WorkflowMetadataField::MAX_STRING_LENGTH)->info('string, and string items of a list: most characters.')->end()
+                    ->integerNode('max_items')->defaultValue(20)->min(1)->max(WorkflowMetadataField::MAX_LIST_ITEMS)->info('list: most items.')->end()
+                    ->enumNode('item_type')->values(WorkflowMetadataField::ITEM_TYPES)->defaultValue('string')->info('list: type of the items.')->end()
+                    ->floatNode('min')->defaultNull()->info('int / float: smallest value.')->end()
+                    ->floatNode('max')->defaultNull()->info('int / float: largest value.')->end()
+                    ->booleanNode('required')->defaultFalse()->end()
+                    ->booleanNode('editable_when_locked')->defaultFalse()->info('true = tenants may edit it on a structure-locked workflow.')->end()
+                    ->scalarNode('label')->defaultNull()->info('Translation key of the editor label (domain NowoWorkflowBundle, then the key itself).')->end()
+                ->end()
+            ->end()
+            ->defaultValue([])
+            ->validate()
+                ->always(static function (array $fields) use ($scope): array {
+                    if (count($fields) > WorkflowMetadataSchema::MAX_KEYS) {
+                        throw new InvalidConfigurationException(sprintf('nowo_workflow.metadata.%s has more than %d keys.', $scope, WorkflowMetadataSchema::MAX_KEYS));
+                    }
+                    foreach ($fields as $key => $field) {
+                        try {
+                            WorkflowMetadataField::fromConfig((string) $key, $field);
+                        } catch (InvalidArgumentException $exception) {
+                            throw new InvalidConfigurationException(sprintf('nowo_workflow.metadata.%s: %s', $scope, $exception->getMessage()), 0, $exception);
+                        }
+                    }
+
+                    return $fields;
+                })
             ->end();
 
         return $node;

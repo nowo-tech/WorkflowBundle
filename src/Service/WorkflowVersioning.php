@@ -13,11 +13,13 @@ use Nowo\WorkflowBundle\Exception\WorkflowDefinitionInUseException;
 use Nowo\WorkflowBundle\Exception\WorkflowInvalidShapeException;
 use Nowo\WorkflowBundle\Exception\WorkflowNotFoundException;
 use Nowo\WorkflowBundle\Exception\WorkflowStructureLockedException;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\Model\WorkflowSubjectRef;
 use Nowo\WorkflowBundle\Model\WorkflowTenant;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
 use Nowo\WorkflowBundle\Tenancy\CloneStructureLock;
 use Nowo\WorkflowBundle\Tenancy\SubjectPinStore;
+use Nowo\WorkflowBundle\Timer\WorkflowTimerStore;
 
 use function max;
 use function sprintf;
@@ -51,6 +53,9 @@ final readonly class WorkflowVersioning
      *                                 transitions of their global template, only guards and conditions are edited
      * @param int|null $retryAfterSeconds `runtime.concurrency.retry_after` (since 2.2): Retry-After hint of a conflict
      *                                    while claiming a version number
+     * @param WorkflowMetadataSchema|null $metadataSchema `metadata` (since 2.5): the typed metadata a published version
+     *                                                    must fit, and the keys a per-workflow lock freezes
+     * @param WorkflowTimerStore|null $timers since 2.5: the timers of a forgotten subject are removed with its pins
      */
     public function __construct(
         private WorkflowDefinitionRepository $repository,
@@ -58,8 +63,10 @@ final readonly class WorkflowVersioning
         private ?SubjectPinStore $pins = null,
         bool $lockCloneStructure = false,
         private ?int $retryAfterSeconds = 1,
+        private ?WorkflowMetadataSchema $metadataSchema = null,
+        private ?WorkflowTimerStore $timers = null,
     ) {
-        $this->lock = new CloneStructureLock($repository, $lockCloneStructure);
+        $this->lock = new CloneStructureLock($repository, $lockCloneStructure, $metadataSchema ?? new WorkflowMetadataSchema());
     }
 
     /**
@@ -201,8 +208,9 @@ final readonly class WorkflowVersioning
         }
 
         $this->assertStructureAllowed($draft);
-        // Since 1.15.2: never publish a shape FrameworkBundle would refuse.
-        $violations = WorkflowShapeValidator::violations($draft);
+        // Since 1.15.2: never publish a shape FrameworkBundle would refuse; since 2.5 nor timers or metadata that do not
+        // fit (the metadata schema).
+        $violations = [...WorkflowShapeValidator::violations($draft), ...($this->metadataSchema?->violations($draft) ?? [])];
         if ($violations !== []) {
             throw new WorkflowInvalidShapeException($draft->getSlug(), $violations);
         }
@@ -229,6 +237,15 @@ final readonly class WorkflowVersioning
     public function isStructureLocked(WorkflowDefinition $definition): bool
     {
         return $this->lock->isLocked($definition);
+    }
+
+    /**
+     * Whether this tenant definition is under the strict per-workflow lock of its global template (since 2.5, see
+     * {@see CloneStructureLock::isStrict()}): only labels, conditions, timer delays and the editable metadata may differ.
+     */
+    public function isStrictlyLocked(WorkflowDefinition $definition): bool
+    {
+        return $this->lock->isStrict($definition);
     }
 
     /**
@@ -362,10 +379,14 @@ final readonly class WorkflowVersioning
      * Removes the version pins of a subject in every workflow (since 1.15), e.g. when the host deletes or anonymises
      * the subject: the bundle stores no actor id, only this business reference (docs/MULTITENANCY.md, "GDPR").
      *
+     * Since 2.5 its pending timers are removed as well (they are not counted).
+     *
      * @return int pins removed
      */
     public function forgetSubject(WorkflowSubjectRef $subject, ?WorkflowTenant $tenant): int
     {
+        $this->timers?->forget($subject, $tenant);
+
         return $this->pins?->forget($subject, $tenant) ?? 0;
     }
 

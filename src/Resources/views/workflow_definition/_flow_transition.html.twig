@@ -14,6 +14,13 @@
     {label: 'diagram.modal.from'|trans({}, _d), value: transition.fromPlaces|join(', '), href: null},
     {label: 'diagram.modal.to'|trans({}, _d), value: transition.toPlaces|join(', '), href: null},
 ]) %}
+{# Since 2.5: the timer and the typed metadata. #}
+{% if transition.timerDelay is defined and transition.timerDelay is not null %}
+    {% set _items = _items|merge([{label: 'diagram.modal.timer'|trans({}, _d), value: ('timer.after_' ~ transition.timerUnit)|trans({'%count%': transition.timerDelay}, _d), href: null}]) %}
+{% endif %}
+{% for _key, _value in transition.metadata|default({}) %}
+    {% set _items = _items|merge([{label: _key|trans({}, _d), value: _value, href: null}]) %}
+{% endfor %}
 <div class="nowo-workflow-flow-detail" data-testid="workflow-flow-transition" data-transition="{{ transition.name }}">
     {{ include(nowo_ui_partial('detail_list', bundle), {items: _items, bundle: bundle}, false) }}
     <p class="{{ nowo_ui_class('muted', bundle) }}">{{ (graph.type == 'state_machine' ? 'diagram.modal.state_machine_help' : 'diagram.modal.workflow_help')|trans({}, _d) }}</p>

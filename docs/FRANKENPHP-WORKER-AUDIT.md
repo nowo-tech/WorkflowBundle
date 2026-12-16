@@ -56,6 +56,8 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 |---------|--------|---------------|------------|------------|
 | `Service\DatabaseWorkflowRegistry` | yes | `array $cache` of built workflows scoped to the current main request (`WeakReference` owner); `reset()` clears it | ✅ | ✅ |
 | `Service\WorkflowApplicator` | yes | none (`readonly` deps); resets a closed EM after a failed flush | ✅ | ✅ |
+| `Actor\SystemActorScope` (2.5) | yes | stack of the system actors of the operations running now; always popped in `finally`, emptied on `kernel.reset` | ✅ | ✅ (empty between requests) |
+| `Timer\WorkflowTimerRunner`, `Timer\TimerScheduleSubscriber`, `Timer\WorkflowTimerStore` (2.5) | yes | none (`readonly`); lease owner drawn per run, time from the clock per call; never clears the application's entity manager | ✅ | ✅ |
 | `Service\WorkflowResolver` | yes | none | ✅ | ✅ |
 | `Service\WorkflowVersionManager` (1.19, aliased as `Contract\WorkflowVersionManagerInterface`) | yes | none (`final readonly`); every reference is resolved against the store per call, and the views it returns are built per call | ✅ | ✅ |
 | `Service\WorkflowDefinitionBuilder` | yes | none | ✅ | ✅ |

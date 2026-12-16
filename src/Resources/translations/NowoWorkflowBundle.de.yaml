@@ -95,7 +95,7 @@ definition:
   confirm_clone: 'Die Vorlage „%name%“ als Entwurf in diese Organisation kopieren?'
   confirm_retire: '„%name%“ außer Betrieb nehmen? Neue Anträge verwenden wieder die Plattformvorlage; laufende Anträge behalten diese Version.'
   confirm_reinstate: '„%name%“ wieder aktivieren? Neue Anträge verwenden wieder diese Version statt der Plattformvorlage.'
-  structure_locked: 'Stellen und Übergänge folgen der Plattformvorlage: nur Guards und Bedingungen können geändert werden.'
+  structure_locked: 'Stellen und Übergänge folgen der Plattformvorlage: Bezeichnungen, Bedingungen und Timer-Fristen können geändert werden.'
 
 table:
   name: Bezeichnung
@@ -140,9 +140,12 @@ form:
     new_definition: 'Beginnen Sie mit den allgemeinen Angaben; Übereinstimmungsregeln, Zustände und Übergänge folgen danach.'
     general: 'Bezeichnung, Slug, Subjekt-Bindung und Priorität des Workflows.'
     guard_permission: 'Nur ein Akteur mit dieser Berechtigung im Kontext des Subjekts darf den Übergang ausführen (z. B. leave.approve).'
-    guard_expression: 'Variablen mit Werten vergleichen, z. B. days <= 2 and type == ''vacation''. Variablen: %variables%.'
+    guard_expression: 'Variablen mit Werten vergleichen, z. B. days <= 2 and type == ''vacation'', oder eine Liste prüfen: topic in [''reports'', ''time'']. Variablen: %variables%.'
     label_key: 'Optionaler Übersetzungsschlüssel der Bezeichnung (z. B. workflow.leave.approved); ohne Übersetzung wird die Bezeichnung angezeigt.'
     automatic: 'Wird angewendet, sobald er möglich ist und seine Guards erfüllt sind (z. B. automatische Genehmigung).'
+    timer_delay: 'Wendet diesen Übergang automatisch so lange nach dem Eintritt des Objekts in seine Ausgangsstelle an (leer = kein Timer).'
+    metadata_list: 'Ein Eintrag pro Zeile.'
+    structure_locked: 'Organisationen, die diesen Workflow kopieren, können nur Bezeichnungen, Bedingungen, Timer-Fristen und als bearbeitbar markierte Metadaten ändern.'
   field:
     name: Bezeichnung
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Übersetzungsschlüssel der Bezeichnung'
     label_domain: 'Übersetzungsdomäne'
     automatic: 'Automatisch anwenden'
+    timer_delay: 'Automatisch anwenden nach'
+    timer_unit: 'Einheit'
+    metadata: 'Metadaten'
+    structure_locked: 'Struktur der Kopien der Organisationen sperren'
   placeholder:
     select_places: 'Zustände suchen und auswählen…'
 
@@ -189,6 +196,7 @@ diagram:
     to: Nach
     state_machine_help: 'Zustandsautomat-Übergang: verschiebt das Subjekt von einem Zustand in einen anderen.'
     workflow_help: 'Workflow-Übergang: kann mehrere Quell- und Zielzustände verbinden.'
+    timer: 'Timer'
   transition_from: von
   transition_to: nach
 
@@ -301,3 +309,11 @@ settings:
     label: "Workflow-Einstellungen"
     intro: "Wie viele Workflow-Definitionen das Dashboard und die Definitionsliste pro Seite zeigen. Leer lassen, um den konfigurierten Wert zu verwenden."
     list_page_size: "Definitionen pro Seite (1–500)"
+
+timer:
+  after_hours: '{1} nach %count% Stunde|]1,Inf[ nach %count% Stunden'
+  after_days: '{1} nach %count% Tag|]1,Inf[ nach %count% Tagen'
+
+timer_unit:
+  hours: 'Stunden'
+  days: 'Tage'

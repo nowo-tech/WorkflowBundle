@@ -95,7 +95,7 @@ definition:
   confirm_clone: 'Copier le modèle « %name% » dans cette organisation en brouillon ?'
   confirm_retire: 'Retirer « %name% » ? Les nouvelles demandes utilisent à nouveau le modèle de la plateforme ; celles déjà en cours conservent cette version.'
   confirm_reinstate: 'Rétablir « %name% » ? Les nouvelles demandes utilisent à nouveau cette version au lieu du modèle de la plateforme.'
-  structure_locked: 'Les états et les transitions suivent le modèle de la plateforme : seuls les gardes et les conditions peuvent être modifiés.'
+  structure_locked: 'Les états et les transitions suivent le modèle de la plateforme : les libellés, les conditions et les délais des minuteries peuvent être modifiés.'
 
 table:
   name: Nom
@@ -140,9 +140,12 @@ form:
     new_definition: 'Commencez par les paramètres généraux ; les règles de correspondance, les états et les transitions viennent ensuite.'
     general: 'Nom, slug, sujet associé et priorité du workflow.'
     guard_permission: 'Seul un acteur ayant cette permission dans le contexte du sujet peut appliquer la transition (ex. leave.approve).'
-    guard_expression: 'Comparez des variables à des valeurs, ex. days <= 2 and type == ''vacation''. Variables : %variables%.'
+    guard_expression: 'Comparez des variables à des valeurs, ex. days <= 2 and type == ''vacation'', ou testez une liste : topic in [''reports'', ''time'']. Variables : %variables%.'
     label_key: 'Clé de traduction facultative du libellé (p. ex. workflow.leave.approved) ; le libellé est affiché si elle n''a pas de traduction.'
     automatic: 'Appliquée dès qu’elle est possible et que ses gardes passent (ex. approbation automatique).'
+    timer_delay: 'Applique cette transition automatiquement ce délai après l’entrée du sujet dans son état de départ (vide = pas de minuterie).'
+    metadata_list: 'Un élément par ligne.'
+    structure_locked: 'Les organisations qui copient ce workflow ne peuvent modifier que les libellés, les conditions, les délais des minuteries et les métadonnées marquées modifiables.'
   field:
     name: Nom
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Clé de traduction du libellé'
     label_domain: 'Domaine de traduction'
     automatic: 'Appliquer automatiquement'
+    timer_delay: 'Appliquer automatiquement après'
+    timer_unit: 'Unité'
+    metadata: 'Métadonnées'
+    structure_locked: 'Verrouiller la structure des copies des organisations'
   placeholder:
     select_places: 'Rechercher et sélectionner des états…'
 
@@ -189,6 +196,7 @@ diagram:
     to: Vers
     state_machine_help: 'Transition de machine à états : déplace le sujet d''un état à un autre.'
     workflow_help: 'Transition de workflow : peut relier plusieurs états source et cible.'
+    timer: 'Minuterie'
   transition_from: de
   transition_to: vers
 
@@ -301,3 +309,11 @@ settings:
     label: "Réglages de Workflow"
     intro: "Nombre de définitions de workflow affichées par page dans le tableau de bord et la liste des définitions. Laissez le champ vide pour utiliser la valeur configurée."
     list_page_size: "Définitions par page (1–500)"
+
+timer:
+  after_hours: '{1} après %count% heure|]1,Inf[ après %count% heures'
+  after_days: '{1} après %count% jour|]1,Inf[ après %count% jours'
+
+timer_unit:
+  hours: 'heures'
+  days: 'jours'

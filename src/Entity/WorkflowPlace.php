@@ -16,6 +16,8 @@ use Doctrine\ORM\Mapping as ORM;
 class WorkflowPlace
 {
     use LabelTranslationTrait;
+    // Since 2.5: typed metadata (nowo_workflow.metadata.places).
+    use MetadataValuesTrait;
 
     #[ORM\Id]
     #[ORM\GeneratedValue]

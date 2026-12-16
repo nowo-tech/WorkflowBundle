@@ -6,6 +6,7 @@ namespace Nowo\WorkflowBundle\Tenancy;
 
 use Nowo\WorkflowBundle\Contract\WorkflowActorProviderInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowSubjectReferenceResolverInterface;
+use Nowo\WorkflowBundle\Contract\WorkflowSystemActorInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowTenantResolverInterface;
 use Nowo\WorkflowBundle\Model\WorkflowActorRef;
 use Nowo\WorkflowBundle\Model\WorkflowSubject;
@@ -26,6 +27,7 @@ final readonly class TenancyContext
         private ?WorkflowTenantResolverInterface $tenantResolver = null,
         private ?WorkflowSubjectReferenceResolverInterface $referenceResolver = null,
         private ?WorkflowActorProviderInterface $actorProvider = null,
+        private ?WorkflowSystemActorInterface $systemActor = null,
     ) {
     }
 
@@ -47,8 +49,18 @@ final readonly class TenancyContext
         return $this->referenceResolver?->referenceOf(new WorkflowSubject($subject, $workflowSlug));
     }
 
+    /**
+     * The actor applying transitions now: since 2.5 the system actor of a running {@see WorkflowSystemActorInterface}
+     * operation, else the actor provider's (a provider can never return a system actor: its flag is cleared).
+     */
     public function currentActor(): ?WorkflowActorRef
     {
-        return $this->actorProvider?->currentActor();
+        $system = $this->systemActor?->current();
+        if ($system instanceof WorkflowActorRef) {
+            return $system;
+        }
+        $actor = $this->actorProvider?->currentActor();
+
+        return $actor instanceof WorkflowActorRef && $actor->system ? new WorkflowActorRef($actor->id) : $actor;
     }
 }

@@ -7,10 +7,13 @@ namespace Nowo\WorkflowBundle\Tests\Unit\Form;
 use Nowo\WorkflowBundle\Entity\WorkflowMatchRule;
 use Nowo\WorkflowBundle\Entity\WorkflowPlace;
 use Nowo\WorkflowBundle\Entity\WorkflowTransition;
+use Nowo\WorkflowBundle\Enum\WorkflowTimerUnit;
 use Nowo\WorkflowBundle\Form\PlaceMultiSelectType;
 use Nowo\WorkflowBundle\Form\WorkflowMatchRuleType;
+use Nowo\WorkflowBundle\Form\WorkflowMetadataType;
 use Nowo\WorkflowBundle\Form\WorkflowPlaceType;
 use Nowo\WorkflowBundle\Form\WorkflowTransitionType;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\Tests\Support\FormKitTestSupport;
 use ReflectionMethod;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
@@ -32,6 +35,7 @@ final class WorkflowFormTypesTest extends TypeTestCase
             FormKitTestSupport::withMerger(new WorkflowMatchRuleType()),
             FormKitTestSupport::withMerger(new WorkflowTransitionType()),
             FormKitTestSupport::withMerger(new PlaceMultiSelectType()),
+            FormKitTestSupport::withMerger(new WorkflowMetadataType()),
         ];
     }
 
@@ -169,5 +173,70 @@ final class WorkflowFormTypesTest extends TypeTestCase
             self::assertSame(PlaceMultiSelectType::widgetClass(), $config->getOption('attr')['class']);
             self::assertArrayNotHasKey('placeholder', $config->getOption('attr'));
         }
+    }
+
+    /**
+     * Since 2.5: timer fields, typed metadata and the structure lock in the place / transition forms.
+     */
+    public function testTimerAndMetadataFields(): void
+    {
+        $schema = WorkflowMetadataSchema::fromConfig([
+            'places'      => ['sla_hours' => ['type' => 'int', 'min' => 1, 'editable_when_locked' => true], 'urgent' => ['type' => 'bool'], 'ratio' => ['type' => 'float']],
+            'transitions' => ['topics' => ['type' => 'list', 'max_items' => 2], 'codes' => ['type' => 'list', 'item_type' => 'int'], 'color' => ['type' => 'string', 'label' => 'Colour']],
+        ]);
+
+        $transition = new WorkflowTransition('remind', ['a'], ['b']);
+        $form       = $this->factory->create(WorkflowTransitionType::class, $transition, ['timers' => true, 'metadata_schema' => $schema, 'place_choices' => ['a', 'b']]);
+        self::assertSame('Colour', $form->get('metadata')->get('color')->getConfig()->getOption('label'));
+        $form->submit(['name' => 'remind', 'timerDelay' => '3', 'timerUnit' => 'hours', 'metadata' => ['topics' => "x\n\n y \n", 'codes' => "1\n2\nfoo", 'color' => '']]);
+        self::assertFalse($form->isValid(), 'a non-number in an int list');
+        self::assertSame([3, WorkflowTimerUnit::Hours], [$transition->getTimerDelay(), $transition->getTimerUnit()]);
+
+        $transition = new WorkflowTransition('remind', ['a'], ['b']);
+        $transition->setMetadata(['topics' => ['old']]);
+        $form = $this->factory->create(WorkflowTransitionType::class, $transition, ['timers' => true, 'metadata_schema' => $schema]);
+        self::assertSame('old', $form->get('metadata')->get('topics')->getViewData());
+        $form->submit(['name' => 'remind', 'timerDelay' => '', 'metadata' => ['topics' => "x\ny", 'codes' => "1\n2", 'color' => 'red']]);
+        self::assertTrue($form->isValid(), (string) $form->getErrors(true));
+        self::assertSame(['codes' => [1, 2], 'color' => 'red', 'topics' => ['x', 'y']], $transition->getMetadata());
+        self::assertNull($transition->getTimerDelay());
+
+        $form = $this->factory->create(WorkflowTransitionType::class, new WorkflowTransition('t', [], []), ['timers' => true, 'metadata_schema' => $schema]);
+        $form->submit(['name' => 't', 'timerDelay' => '0', 'metadata' => ['topics' => "a\nb\nc"]]);
+        self::assertFalse($form->get('timerDelay')->isValid());
+        self::assertStringContainsString('"topics" must be a list of at most 2', (string) $form->getErrors(true), 'too many items');
+
+        // No timers, no schema: no field.
+        $plain = $this->factory->create(WorkflowTransitionType::class, new WorkflowTransition('t', [], []));
+        self::assertFalse($plain->has('timerDelay'));
+        self::assertFalse($plain->has('metadata'));
+        self::assertFalse($this->factory->create(WorkflowPlaceType::class, new WorkflowPlace('p'))->has('metadata'));
+
+        // Place metadata: bool, int, float; a strict lock keeps the locked keys read-only, names and order too.
+        $place = (new WorkflowPlace('p'))->setMetadata(['urgent' => true, 'sla_hours' => 2]);
+        $form  = $this->factory->create(WorkflowPlaceType::class, $place, ['metadata_schema' => $schema, 'structure_locked' => true, 'strict_lock' => true]);
+        self::assertTrue($form->get('name')->isDisabled());
+        self::assertTrue($form->get('sortOrder')->isDisabled());
+        self::assertFalse($form->get('label')->isDisabled());
+        self::assertTrue($form->get('metadata')->get('urgent')->isDisabled());
+        self::assertFalse($form->get('metadata')->get('sla_hours')->isDisabled());
+        $form->submit(['name' => 'hacked', 'label' => 'P', 'sortOrder' => '5', 'metadata' => ['urgent' => '', 'sla_hours' => '8', 'ratio' => '0.5']]);
+        self::assertTrue($form->isValid(), (string) $form->getErrors(true));
+        self::assertSame(['p', 'P', 0], [$place->getName(), $place->getLabel(), $place->getSortOrder()]);
+        self::assertSame(['sla_hours' => 8, 'urgent' => true], $place->getMetadata(), 'a locked key keeps its value, or stays absent');
+
+        // Unlocked: a float is stored; an unticked flag the place did not have is not added.
+        $place = new WorkflowPlace('p');
+        $form  = $this->factory->create(WorkflowPlaceType::class, $place, ['metadata_schema' => $schema]);
+        $form->submit(['name' => 'p', 'label' => 'P', 'sortOrder' => '0', 'metadata' => ['ratio' => '0.5']]);
+        self::assertSame(['ratio' => 0.5], $place->getMetadata());
+
+        // Strict lock on a transition: permission, automatic and the timer unit are read-only; the delay is not.
+        $form = $this->factory->create(WorkflowTransitionType::class, new WorkflowTransition('t', [], []), ['timers' => true, 'structure_locked' => true, 'strict_lock' => true, 'guards' => ['permission' => true, 'variables' => null, 'automatic' => true]]);
+        self::assertTrue($form->get('guardPermission')->isDisabled());
+        self::assertTrue($form->get('automatic')->isDisabled());
+        self::assertTrue($form->get('timerUnit')->isDisabled());
+        self::assertFalse($form->get('timerDelay')->isDisabled());
+        self::assertFalse($form->get('label')->isDisabled(), 'labels are editable under a lock since 2.5');
     }
 }

@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Nowo\WorkflowBundle\Service;
 
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
+use Nowo\WorkflowBundle\Enum\WorkflowType;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Workflow\Metadata\MetadataStoreInterface;
 use Symfony\Component\Workflow\Transition;
 
+use function implode;
 use function is_string;
 
 /**
@@ -38,6 +42,15 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
     /** Transition metadata key: automatic transition (since 1.15). */
     public const AUTOMATIC = 'nowo_automatic';
 
+    /** Transition metadata key: timer delay in seconds of a timed transition (since 2.5). */
+    public const TIMER_SECONDS = 'nowo_timer_seconds';
+
+    /**
+     * Workflow metadata key (since 2.5): the timed transitions, `name => ['from' => list<string>, 'seconds' => int,
+     * 'any' => bool]` (`any`: a state machine, where one marked source place is enough).
+     */
+    public const TIMERS = 'nowo_timers';
+
     /** Place / transition metadata key: translation key of the label (since 1.16, only when one is set). */
     public const LABEL_KEY = 'label_key';
 
@@ -59,15 +72,34 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
     /** @var array<string, string> */
     private readonly array $transitionLabels;
 
-    /** @var array<string, array<string, bool|string>> guard settings of the transitions that have some (since 1.15) */
+    /** @var array<string, array<string, bool|int|string>> guard settings of the transitions that have some (since 1.15) */
     private readonly array $transitionGuards;
+
+    /** @var array<string, array<string, mixed>> typed metadata of the places (since 2.5) */
+    private readonly array $placeValues;
+
+    /** @var array<string, array<string, mixed>> typed metadata of the transitions (since 2.5) */
+    private readonly array $transitionValues;
 
     /**
      * Copies the workflow, place and transition labels out of the definition entity.
+     *
+     * Since 2.5 the typed metadata of places and transitions is checked against the schema here (the definition load):
+     * only the keys of the schema whose value fits are exposed, anything else is left out and logged (without values).
      */
-    public function __construct(WorkflowDefinition $definition)
+    public function __construct(WorkflowDefinition $definition, ?WorkflowMetadataSchema $schema = null, ?LoggerInterface $logger = null)
     {
-        $this->workflowMetadata = [
+        $schema ??= new WorkflowMetadataSchema();
+        $values = static function (string $scope, string $name, array $metadata) use ($schema, $logger, $definition): array {
+            $clean = $schema->sanitize($scope, $metadata, $dropped);
+            if ($dropped !== []) {
+                $logger?->warning('Workflow "{workflow}": metadata of {scope} "{name}" does not fit the metadata schema; left out: {keys}.', ['bundle' => 'NowoWorkflowBundle', 'workflow' => $definition->getSlug(), 'scope' => $scope, 'name' => $name, 'keys' => implode(', ', $dropped)]);
+            }
+
+            return $clean;
+        };
+
+        $workflowMetadata = [
             'name' => $definition->getName(),
             'slug' => $definition->getSlug(),
             'type' => $definition->getType()->value,
@@ -80,7 +112,9 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
 
         $placeLabels       = [];
         $placeTranslations = [];
+        $placeValues       = [];
         foreach ($definition->getPlaces() as $workflowPlace) {
+            $placeValues[$workflowPlace->getName()] ??= $values(WorkflowMetadataSchema::SCOPE_PLACE, $workflowPlace->getName(), $workflowPlace->getMetadata());
             $placeLabels[$workflowPlace->getName()] ??= $workflowPlace->getDisplayLabel();
             if ($workflowPlace->getLabelKey() !== null) {
                 $placeTranslations[$workflowPlace->getName()] ??= [self::LABEL_KEY => $workflowPlace->getLabelKey(), self::LABEL_DOMAIN => $workflowPlace->getLabelDomain() ?? WorkflowLabelTranslator::DEFAULT_DOMAIN];
@@ -88,12 +122,23 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
         }
         $this->placeLabels       = $placeLabels;
         $this->placeTranslations = $placeTranslations;
+        $this->placeValues       = $placeValues;
 
         $transitionLabels       = [];
         $transitionGuards       = [];
         $transitionTranslations = [];
+        $transitionValues       = [];
+        $timers                 = [];
         foreach ($definition->getTransitions() as $workflowTransition) {
             $name = $workflowTransition->getName();
+            $transitionValues[$name] ??= $values(WorkflowMetadataSchema::SCOPE_TRANSITION, $name, $workflowTransition->getMetadata());
+            $seconds = $workflowTransition->getTimerSeconds();
+            // Since 2.5: a valid timer only (WorkflowShapeValidator refuses the others at publish time).
+            if ($seconds !== null && WorkflowShapeValidator::timerViolation($workflowTransition) === null && !isset($timers[$name])) {
+                $timers[$name] = ['from' => $workflowTransition->getFromPlaces(), 'seconds' => $seconds, 'any' => $definition->getType() === WorkflowType::StateMachine];
+            } else {
+                $seconds = null;
+            }
             $transitionLabels[$name] ??= $workflowTransition->getDisplayLabel();
             if ($workflowTransition->getLabelKey() !== null) {
                 $transitionTranslations[$name] ??= [self::LABEL_KEY => $workflowTransition->getLabelKey(), self::LABEL_DOMAIN => $workflowTransition->getLabelDomain() ?? WorkflowLabelTranslator::DEFAULT_DOMAIN];
@@ -102,7 +147,8 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
                 self::GUARD_PERMISSION => $workflowTransition->getGuardPermission(),
                 self::GUARD_EXPRESSION => $workflowTransition->getGuardExpression(),
                 self::AUTOMATIC        => $workflowTransition->isAutomatic() ?: null,
-            ], static fn (bool|string|null $value): bool => $value !== null);
+                self::TIMER_SECONDS    => $seconds,
+            ], static fn (bool|int|string|null $value): bool => $value !== null);
             if ($guards !== [] && !isset($transitionGuards[$name])) {
                 $transitionGuards[$name] = $guards;
             }
@@ -110,6 +156,11 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
         $this->transitionLabels       = $transitionLabels;
         $this->transitionGuards       = $transitionGuards;
         $this->transitionTranslations = $transitionTranslations;
+        $this->transitionValues       = $transitionValues;
+        if ($timers !== []) {
+            $workflowMetadata[self::TIMERS] = $timers;
+        }
+        $this->workflowMetadata = $workflowMetadata;
     }
 
     /**
@@ -134,7 +185,7 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
             return [];
         }
 
-        return ['label' => $this->placeLabels[$place]] + ($this->placeTranslations[$place] ?? []);
+        return ['label' => $this->placeLabels[$place]] + ($this->placeTranslations[$place] ?? []) + ($this->placeValues[$place] ?? []);
     }
 
     /**
@@ -148,7 +199,9 @@ final class DatabaseMetadataStore implements MetadataStoreInterface
             return [];
         }
 
-        return ['label' => $this->transitionLabels[$transition->getName()]] + ($this->transitionTranslations[$transition->getName()] ?? []) + ($this->transitionGuards[$transition->getName()] ?? []);
+        $name = $transition->getName();
+
+        return ['label' => $this->transitionLabels[$name]] + ($this->transitionTranslations[$name] ?? []) + ($this->transitionGuards[$name] ?? []) + ($this->transitionValues[$name] ?? []);
     }
 
     /**

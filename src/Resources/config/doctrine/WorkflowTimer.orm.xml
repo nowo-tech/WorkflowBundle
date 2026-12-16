@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Since 2.5.0: XML mapping of the bundle entity (same table, columns, indexes and constraints as its attributes). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\WorkflowBundle\Entity\WorkflowTimer" table="workflow_timer">
+        <indexes>
+            <index name="idx_workflow_timer_due" columns="due_at"/>
+        </indexes>
+        <unique-constraints>
+            <unique-constraint name="uniq_workflow_timer" columns="tenant_key,workflow_slug,subject_ref,transition_name"/>
+        </unique-constraints>
+        <id name="id" type="integer">
+            <generator strategy="AUTO"/>
+        </id>
+        <field name="tenantKey" column="tenant_key" type="string" length="128"/>
+        <field name="workflowSlug" column="workflow_slug" type="string" length="128"/>
+        <field name="subjectClass" column="subject_class" type="string" length="255"/>
+        <field name="subjectRef" column="subject_ref" type="string" length="128"/>
+        <field name="transitionName" column="transition_name" type="string" length="128"/>
+        <field name="enteredAt" column="entered_at" type="datetime_immutable"/>
+        <field name="dueAt" column="due_at" type="datetime_immutable"/>
+        <field name="leaseOwner" column="lease_owner" type="string" length="64" nullable="true"/>
+        <field name="leaseUntil" column="lease_until" type="datetime_immutable" nullable="true"/>
+        <field name="attempts" type="integer">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
+    </entity>
+</doctrine-mapping>

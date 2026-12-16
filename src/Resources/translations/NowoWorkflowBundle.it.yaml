@@ -95,7 +95,7 @@ definition:
   confirm_clone: 'Copiare il modello "%name%" in questa organizzazione come bozza?'
   confirm_retire: 'Ritirare "%name%"? Le nuove richieste usano di nuovo il modello della piattaforma; quelle già in corso mantengono questa versione.'
   confirm_reinstate: 'Ripristinare "%name%"? Le nuove richieste usano di nuovo questa versione invece del modello della piattaforma.'
-  structure_locked: 'Stati e transizioni seguono il modello della piattaforma: si possono modificare solo guardie e condizioni.'
+  structure_locked: 'Stati e transizioni seguono il modello della piattaforma: si possono cambiare le etichette, le condizioni e le scadenze dei timer.'
 
 table:
   name: Nome
@@ -140,9 +140,12 @@ form:
     new_definition: 'Inizia dalle impostazioni generali; regole di corrispondenza, stati e transizioni vengono dopo.'
     general: 'Nome, slug, soggetto associato e priorità del workflow.'
     guard_permission: 'Solo un attore con questo permesso nel contesto del soggetto può applicare la transizione (es. leave.approve).'
-    guard_expression: 'Confronta variabili con valori, es. days <= 2 and type == ''vacation''. Variabili: %variables%.'
+    guard_expression: 'Confronta variabili con valori, ad es. days <= 2 and type == ''vacation'', o verifica una lista: topic in [''reports'', ''time'']. Variabili: %variables%.'
     label_key: 'Chiave di traduzione facoltativa dell''etichetta (es. workflow.leave.approved); se non ha traduzione viene mostrata l''etichetta.'
     automatic: 'Applicata appena è abilitata e le sue guardie passano (es. approvazione automatica).'
+    timer_delay: 'Applica questa transizione automaticamente dopo questo tempo dall’ingresso del soggetto nello stato di partenza (vuoto = nessun timer).'
+    metadata_list: 'Un elemento per riga.'
+    structure_locked: 'Le organizzazioni che copiano questo flusso possono cambiare solo etichette, condizioni, scadenze dei timer e i metadati indicati come modificabili.'
   field:
     name: Nome
     slug: Slug
@@ -167,6 +170,10 @@ form:
     label_key: 'Chiave di traduzione dell''etichetta'
     label_domain: 'Dominio di traduzione'
     automatic: 'Applica automaticamente'
+    timer_delay: 'Applica automaticamente dopo'
+    timer_unit: 'Unità'
+    metadata: 'Metadati'
+    structure_locked: 'Blocca la struttura delle copie delle organizzazioni'
   placeholder:
     select_places: 'Cerca e seleziona stati…'
 
@@ -189,6 +196,7 @@ diagram:
     to: A
     state_machine_help: 'Transizione a macchina a stati: sposta il soggetto da uno stato a un altro.'
     workflow_help: 'Transizione workflow: può collegare più stati sorgente e destinazione.'
+    timer: 'Timer'
   transition_from: da
   transition_to: a
 
@@ -301,3 +309,11 @@ settings:
     label: "Impostazioni di Workflow"
     intro: "Quante definizioni di workflow mostrano per pagina la dashboard e l'elenco delle definizioni. Lascia il campo vuoto per usare il valore configurato."
     list_page_size: "Definizioni per pagina (1–500)"
+
+timer:
+  after_hours: '{1} dopo %count% ora|]1,Inf[ dopo %count% ore'
+  after_days: '{1} dopo %count% giorno|]1,Inf[ dopo %count% giorni'
+
+timer_unit:
+  hours: 'ore'
+  days: 'giorni'

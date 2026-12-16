@@ -70,6 +70,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Timed transitions (`timers.enabled`, off by default): a transition can fire automatically N hours or days after the subject entered its source place. Due times are stored in UTC in the new `workflow_timer` table when a database workflow changes a marking; `nowo:workflow:timers:run` (cron) or the `RunDueWorkflowTimers` Messenger message fire them through `Contract\WorkflowTimersInterface` (`runDue()`, `schedule()`, `pending()`). Each due timer is leased with a conditional `UPDATE`, so several workers or replicas fire it once; a runner that dies frees it when its lease ends. A concurrent transition by a person is a `WorkflowConflictException` (REQ-RUNTIME-003): the person gets the 409, the runner retries after `timers.retry_after`. After a downtime overdue timers fire once, the most overdue first, `timers.batch_size` per run; `timers.max_overdue_hours` drops timers that are too late. Skipped timers dispatch `Event\WorkflowTimerSkippedEvent` (`stale`, `blocked`, `not_found`, `overdue`). The host provides `Contract\WorkflowSubjectLoaderInterface`.
+- System actor: `Contract\WorkflowSystemActorInterface::runAs(WorkflowActorRef::system('name'), ...)` applies transitions as a service, not a person. The permission checker receives `WorkflowActorRef::$system` true, conditions can read the built-in `system_actor` variable, and `WorkflowTransitionAppliedEvent` has `systemActor` and `timed`. An actor provider cannot create a system actor. Timed transitions run as `system:<timers.actor>`.
+- Typed metadata of places and transitions (`metadata.places` / `metadata.transitions`): string, int, float, bool and list keys with size and range limits, editable in the editor, checked when a draft is saved, when a version is published, by `nowo:workflow:lint`, and again when a definition is loaded (values that do not fit are left out with a warning). Exposed through the workflow metadata store.
+- Per-workflow structure lock: a global template with "Lock the structure of organization copies" (`WorkflowDefinition::setStructureLocked()`) only lets tenant copies change labels, conditions, timer delays and the metadata keys marked `editable_when_locked`. Places, transitions, source / target places, the initial place, the automatic flag, the timer unit, the required permission and the other metadata keys are read-only in the editor and refused by `WorkflowVersioning::publish()` / `assertStructureAllowed()` and by the editor on save. `WorkflowVersioning::isStrictlyLocked()`.
+- Conditions: `value in [list]`, `value not in [list]` and `value in list_variable`. Literal lists hold one type, at most 50 items; `WorkflowSubjectVariables` accepts list variables of one scalar type (at most 200 items). Type mismatches are errors (the transition is blocked), like `==`.
+- Editor: timer delay and unit, metadata fields, the structure lock checkbox, the timer and metadata of places and transitions in the flow dialogs. Translations in all 7 locales.
+- `WorkflowSettings` and docs/CONFIGURATION.md list the `timers.*` and `metadata.*` keys (env-only).
+
+### Changed
+
+- Locked clones (`tenancy.lock_clone_structure`): labels of places and transitions are editable; the lock is also checked when a draft is saved from the editor.
+- `psr/clock` is a dependency (the timer scheduler and runner use the Symfony `clock` service when there is one).
+- The editor keeps metadata keys it shows read-only as stored (an unticked checkbox no longer adds `false`).
+- The timer runner drops a timer as `not_found` when the subject loader returns an entity its Doctrine manager does not hold (a detached copy could not be checked for a concurrent change).
+
+### Security
+
+- Dependency floor: `symfony/workflow` `^7.4 || ^8.2.2` excludes the 8.0 to 8.2.1 releases affected by CVE-2026-151742. On Symfony 7.4, update to 7.4.27 or later as soon as it is published (the bundle cannot require it yet).
+
 ## [2.4.0] - 2026-12-15
 
 ### Added

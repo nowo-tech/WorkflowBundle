@@ -151,7 +151,8 @@ final class TenancyListenersTest extends TestCase
 
         $provider = $this->createMock(WorkflowSubjectVariablesProviderInterface::class);
         $fields   = (new WorkflowUiTenancy(variablesProvider: $provider))->guardFields(new WorkflowDefinition('X', 'x', 'a', 'App\\Missing'));
-        self::assertSame(['permission' => false, 'variables' => [], 'automatic' => true], $fields);
+        // Since 2.5: the built-in system_actor variable is always offered with a variables provider.
+        self::assertSame(['permission' => false, 'variables' => ['system_actor'], 'automatic' => true], $fields);
 
         $this->expectException(AccessDeniedHttpException::class);
         (new WorkflowUiTenancy(true))->denyUnlessAllowed($request, WorkflowUiAction::View, null);

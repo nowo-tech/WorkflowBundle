@@ -43,6 +43,13 @@ final readonly class WorkflowExactKeyColumns implements ExactKeyColumnsInterface
             'tenant_key' => 'tenant key of the version counter, part of its primary key',
             'slug'       => 'definition slug of the version counter, part of its primary key',
         ],
+        // Since 2.5.
+        'workflow_timer' => [
+            'tenant_key'      => 'tenant key of the subject of the timer',
+            'workflow_slug'   => 'definition slug of the timer',
+            'subject_ref'     => 'host subject reference: an id supplied by the host, compared with =',
+            'transition_name' => 'timed transition name, part of the unique index',
+        ],
     ];
 
     public function __construct(private TableNamePrefixer $prefixer)

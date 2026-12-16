@@ -8,8 +8,13 @@ use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
 use Nowo\WorkflowBundle\Entity\WorkflowPlace;
 use Nowo\WorkflowBundle\Entity\WorkflowTransition;
 
+use function array_map;
 use function count;
+use function implode;
 use function in_array;
+use function is_array;
+use function is_bool;
+use function is_scalar;
 
 /**
  * Builds graph data for the workflow detail visualization.
@@ -43,7 +48,8 @@ final class WorkflowGraphPresenter
      *         index: int,
      *         isInitial: bool,
      *         incoming: list<array{transitionIndex: int, transitionName: string, transitionLabel: string, fromPlaces: list<string>}>,
-     *         outgoing: list<array{transitionIndex: int, transitionName: string, transitionLabel: string, toPlaces: list<string>}>
+     *         outgoing: list<array{transitionIndex: int, transitionName: string, transitionLabel: string, toPlaces: list<string>}>,
+     *         metadata: array<string, string>
      *     }>,
      *     transitions: list<array{
      *         id: int|null,
@@ -51,7 +57,10 @@ final class WorkflowGraphPresenter
      *         label: string|null,
      *         displayLabel: string,
      *         fromPlaces: list<string>,
-     *         toPlaces: list<string>
+     *         toPlaces: list<string>,
+     *         timerDelay: int|null,
+     *         timerUnit: string|null,
+     *         metadata: array<string, string>
      *     }>,
      *     layout: array{
      *         sequence: list<array<string, mixed>>|null,
@@ -220,7 +229,8 @@ final class WorkflowGraphPresenter
      *     index: int,
      *     isInitial: bool,
      *     incoming: list<array{transitionIndex: int, transitionName: string, transitionLabel: string, fromPlaces: list<string>}>,
-     *     outgoing: list<array{transitionIndex: int, transitionName: string, transitionLabel: string, toPlaces: list<string>}>
+     *     outgoing: list<array{transitionIndex: int, transitionName: string, transitionLabel: string, toPlaces: list<string>}>,
+     *     metadata: array<string, string>
      * }
      */
     private function presentPlace(WorkflowPlace $place, WorkflowDefinition $definition, array $transitions, int $placeIndex): array
@@ -259,10 +269,12 @@ final class WorkflowGraphPresenter
             'isInitial'    => $name === $definition->getInitialPlace(),
             'incoming'     => $incoming,
             'outgoing'     => $outgoing,
+            // Since 2.5: the typed metadata, shown in the place dialog.
+            'metadata' => $this->flatMetadata($place->getMetadata()),
         ];
     }
 
-    /** @return array{id: int|null, name: string, label: string|null, displayLabel: string, fromPlaces: list<string>, toPlaces: list<string>} */
+    /** @return array{id: int|null, name: string, label: string|null, displayLabel: string, fromPlaces: list<string>, toPlaces: list<string>, timerDelay: int|null, timerUnit: string|null, metadata: array<string, string>} */
     private function presentTransition(WorkflowTransition $transition): array
     {
         return [
@@ -272,6 +284,31 @@ final class WorkflowGraphPresenter
             'displayLabel' => $this->labels->transition($transition),
             'fromPlaces'   => $transition->getFromPlaces(),
             'toPlaces'     => $transition->getToPlaces(),
+            // Since 2.5: the timer (delay and unit) and the typed metadata, shown in the transition dialog.
+            'timerDelay' => $transition->getTimerDelay(),
+            'timerUnit'  => $transition->getTimerUnit()?->value,
+            'metadata'   => $this->flatMetadata($transition->getMetadata()),
         ];
+    }
+
+    /**
+     * Metadata values as display text (a list joined with commas, booleans as true / false).
+     *
+     * @param array<string, mixed> $metadata
+     *
+     * @return array<string, string>
+     */
+    private function flatMetadata(array $metadata): array
+    {
+        $flat = [];
+        foreach ($metadata as $key => $value) {
+            $flat[$key] = match (true) {
+                is_array($value) => implode(', ', array_map(static fn (mixed $item): string => is_scalar($item) ? (string) $item : '', $value)),
+                is_bool($value)  => $value ? 'true' : 'false',
+                default          => is_scalar($value) ? (string) $value : '',
+            };
+        }
+
+        return $flat;
     }
 }

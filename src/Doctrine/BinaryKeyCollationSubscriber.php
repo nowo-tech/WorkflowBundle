@@ -17,6 +17,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinitionSequence;
 use Nowo\WorkflowBundle\Entity\WorkflowSubjectPin;
+use Nowo\WorkflowBundle\Entity\WorkflowTimer;
 use Psr\Log\LoggerInterface;
 
 use function is_array;
@@ -82,6 +83,8 @@ final readonly class BinaryKeyCollationSubscriber
         WorkflowSubjectPin::class => ['tenant_key', 'workflow_slug', 'subject_ref'],
         // Since 2.2: the version counter of a scope, keyed like the definitions.
         WorkflowDefinitionSequence::class => ['tenant_key', 'slug'],
+        // Since 2.5.
+        WorkflowTimer::class => ['tenant_key', 'workflow_slug', 'subject_ref', 'transition_name'],
     ];
 
     /**

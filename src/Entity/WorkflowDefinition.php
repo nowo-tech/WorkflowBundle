@@ -19,9 +19,14 @@ use Nowo\WorkflowBundle\Service\WorkflowVersioning;
 use Nowo\WorkflowBundle\Util\SubjectClass;
 use SortDirection;
 
+use function array_flip;
+use function array_intersect_key;
 use function implode;
+use function json_encode;
 use function sort;
 use function sprintf;
+
+use const JSON_THROW_ON_ERROR;
 
 /**
  * Persisted Symfony Workflow definition (places, transitions, subject binding).
@@ -116,6 +121,14 @@ class WorkflowDefinition
     /** Version of the global template this tenant definition was cloned from (null = not a clone), since 1.15. */
     #[ORM\Column(name: 'template_version', type: Types::INTEGER, nullable: true)]
     private ?int $templateVersion = null;
+
+    /**
+     * Since 2.5: on a global template, tenant copies of it keep its structure (places, transitions, wiring, transition
+     * kinds, permission guards and locked metadata keys); tenants edit labels, conditions, timer delays and the
+     * metadata keys the schema marks `editable_when_locked` only. Independent of `tenancy.lock_clone_structure`.
+     */
+    #[ORM\Column(name: 'structure_locked', type: Types::BOOLEAN, options: ['default' => false])]
+    private bool $structureLocked = false;
 
     #[ORM\Column(name: 'created_at', type: Types::DATETIME_IMMUTABLE)]
     private DateTimeImmutable $createdAt;
@@ -659,6 +672,49 @@ class WorkflowDefinition
     }
 
     /**
+     * Whether tenant copies of this (global) definition keep its structure, since 2.5 (see the property).
+     */
+    public function isStructureLocked(): bool
+    {
+        return $this->structureLocked;
+    }
+
+    public function setStructureLocked(bool $structureLocked): self
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->structureLocked = $structureLocked;
+
+        return $this;
+    }
+
+    /**
+     * The strict structure a per-workflow structure lock keeps (since 2.5): {@see structure()} plus, per transition,
+     * whether it is automatic, whether it has a timer and in which unit, and its permission guard, plus the values of
+     * the metadata keys a lock freezes. Labels, conditions and timer delays are not part of it.
+     *
+     * @param list<string> $lockedPlaceKeys metadata keys of places a lock freezes
+     * @param list<string> $lockedTransitionKeys metadata keys of transitions a lock freezes
+     *
+     * @return array{initial: string, places: list<string>, transitions: list<string>, kinds: list<string>, metadata: list<string>}
+     */
+    public function strictStructure(array $lockedPlaceKeys = [], array $lockedTransitionKeys = []): array
+    {
+        $kinds    = [];
+        $metadata = [];
+        foreach ($this->transitions as $transition) {
+            $kinds[]    = $transition->getName() . ':' . ($transition->isAutomatic() ? 'automatic' : 'manual') . ':' . ($transition->hasTimer() ? 'timer-' . $transition->getTimerUnit()?->value : 'no-timer') . ':' . ($transition->getGuardPermission() ?? '');
+            $metadata[] = 'transition:' . $transition->getName() . ':' . json_encode(array_intersect_key($transition->getMetadata(), array_flip($lockedTransitionKeys)), JSON_THROW_ON_ERROR);
+        }
+        foreach ($this->places as $place) {
+            $metadata[] = 'place:' . $place->getName() . ':' . json_encode(array_intersect_key($place->getMetadata(), array_flip($lockedPlaceKeys)), JSON_THROW_ON_ERROR);
+        }
+        sort($kinds);
+        sort($metadata);
+
+        return $this->structure() + ['kinds' => $kinds, 'metadata' => $metadata];
+    }
+
+    /**
      * Makes a new, unsaved definition the first draft of a scope (since 1.15, tenancy).
      */
     public function startAsDraft(?WorkflowTenant $tenant): self
@@ -710,14 +766,21 @@ class WorkflowDefinition
         $copy->version         = $version;
         $copy->status          = WorkflowDefinitionStatus::Draft;
         $copy->templateVersion = $templateVersion ?? ($this->tenantKey === $copy->tenantKey ? $this->templateVersion : null);
+        // Since 2.5: the flag is copied (a tenant copy never uses its own flag: the lock follows its template).
+        $copy->structureLocked = $this->structureLocked;
         foreach ($this->places as $place) {
-            $copy->addPlace((new WorkflowPlace($place->getName(), $place->getLabel(), $place->getSortOrder()))->setLabelTranslation($place->getLabelKey(), $place->getLabelDomain()));
+            $copy->addPlace((new WorkflowPlace($place->getName(), $place->getLabel(), $place->getSortOrder()))
+                ->setLabelTranslation($place->getLabelKey(), $place->getLabelDomain())
+                ->setMetadata($place->getMetadata()));
         }
         foreach ($this->transitions as $transition) {
             $copy->addTransition((new WorkflowTransition($transition->getName(), $transition->getFromPlaces(), $transition->getToPlaces(), $transition->getLabel()))
                 ->setGuardPermission($transition->getGuardPermission())
                 ->setGuardExpression($transition->getGuardExpression())
                 ->setAutomatic($transition->isAutomatic())
+                ->setTimerDelay($transition->getTimerDelay())
+                ->setTimerUnit($transition->getTimerUnit())
+                ->setMetadata($transition->getMetadata())
                 ->setLabelTranslation($transition->getLabelKey(), $transition->getLabelDomain()));
         }
         foreach ($this->matchRules as $rule) {

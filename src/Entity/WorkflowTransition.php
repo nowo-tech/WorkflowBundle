@@ -6,7 +6,10 @@ namespace Nowo\WorkflowBundle\Entity;
 
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use InvalidArgumentException;
+use Nowo\WorkflowBundle\Enum\WorkflowTimerUnit;
 
+use function sprintf;
 use function trim;
 
 /**
@@ -18,6 +21,8 @@ use function trim;
 class WorkflowTransition
 {
     use LabelTranslationTrait;
+    // Since 2.5: typed metadata (nowo_workflow.metadata.transitions).
+    use MetadataValuesTrait;
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -53,6 +58,14 @@ class WorkflowTransition
     /** Since 1.15: applied automatically by WorkflowApplicator as soon as it is enabled (and its guards pass). */
     #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
     private bool $automatic = false;
+
+    /** Since 2.5: applied by the timer runner this long after the subject entered its source place (null = no timer). */
+    #[ORM\Column(name: 'timer_delay', type: Types::INTEGER, nullable: true)]
+    private ?int $timerDelay = null;
+
+    /** Since 2.5: unit of {@see $timerDelay}. */
+    #[ORM\Column(name: 'timer_unit', type: Types::STRING, length: 16, nullable: true, enumType: WorkflowTimerUnit::class)]
+    private ?WorkflowTimerUnit $timerUnit = null;
 
     /**
      * Creates a transition with its name, source places, target places and optional label.
@@ -233,5 +246,96 @@ class WorkflowTransition
         $this->automatic = $automatic;
 
         return $this;
+    }
+
+    /**
+     * The delay of the timer (null = no timer), since 2.5.
+     */
+    public function getTimerDelay(): ?int
+    {
+        return $this->timerDelay;
+    }
+
+    /**
+     * The unit of the timer delay (null = no timer), since 2.5.
+     */
+    public function getTimerUnit(): ?WorkflowTimerUnit
+    {
+        return $this->timerUnit;
+    }
+
+    /**
+     * Sets or (with a null delay) removes the timer, since 2.5: the timer runner applies the transition this long after
+     * the subject entered its source place(s). A timed transition is not also an immediate automatic one.
+     *
+     * @throws InvalidArgumentException when the delay is below 1 or above 10 years
+     */
+    public function setTimer(?int $delay, ?WorkflowTimerUnit $unit = WorkflowTimerUnit::Days): self
+    {
+        if ($delay === null || !$unit instanceof WorkflowTimerUnit) {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->timerDelay = null;
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->timerUnit = null;
+
+            return $this;
+        }
+        if ($delay < 1 || $delay > $unit->maxDelay()) {
+            throw new InvalidArgumentException(sprintf('A timer delay is 1 to %d %s.', $unit->maxDelay(), $unit->value));
+        }
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->timerDelay = $delay;
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->timerUnit = $unit;
+
+        return $this;
+    }
+
+    /**
+     * Form setter of the delay, since 2.5: stored as given (the editor and WorkflowShapeValidator check the range; the
+     * unit defaults to days).
+     */
+    public function setTimerDelay(?int $delay): self
+    {
+        // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+        $this->timerDelay = $delay;
+        if ($delay === null) {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->timerUnit = null;
+        } else {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->timerUnit ??= WorkflowTimerUnit::Days;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Form setter of the unit, since 2.5 (ignored without a delay).
+     */
+    public function setTimerUnit(?WorkflowTimerUnit $unit): self
+    {
+        if ($this->timerDelay !== null) {
+            // @igor-ignore - Doctrine entity field; instance-scoped, not a shared service.
+            $this->timerUnit = $unit ?? WorkflowTimerUnit::Days;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Whether the transition has a timer, since 2.5.
+     */
+    public function hasTimer(): bool
+    {
+        return $this->timerDelay !== null && $this->timerUnit instanceof WorkflowTimerUnit;
+    }
+
+    /**
+     * The timer delay in seconds (null = no timer), since 2.5.
+     */
+    public function getTimerSeconds(): ?int
+    {
+        return $this->timerDelay !== null && $this->timerUnit instanceof WorkflowTimerUnit ? $this->timerDelay * $this->timerUnit->seconds() : null;
     }
 }

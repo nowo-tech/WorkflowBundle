@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
+use function range;
 use function str_repeat;
 
 use const INF;
@@ -39,10 +40,20 @@ final class TenancyValueObjectsTest extends TestCase
         yield 'variable name' => [static fn (): object => new WorkflowSubjectVariables(['Days' => 1])];
         yield 'variable index' => [static fn (): object => new WorkflowSubjectVariables([1])];
         yield 'object value' => [static fn (): object => new WorkflowSubjectVariables(['days' => new stdClass()])];
-        yield 'array value' => [static fn (): object => new WorkflowSubjectVariables(['days' => [1]])];
+        yield 'map value' => [static fn (): object => new WorkflowSubjectVariables(['days' => ['a' => 1]])];
         yield 'NAN' => [static fn (): object => new WorkflowSubjectVariables(['days' => NAN])];
         yield 'INF' => [static fn (): object => new WorkflowSubjectVariables(['days' => INF])];
         yield 'long string' => [static fn (): object => new WorkflowSubjectVariables(['type' => str_repeat('a', 1025)])];
+        // Since 2.5: list variables.
+        yield 'list too long' => [static fn (): object => new WorkflowSubjectVariables(['ids' => range(1, 201)])];
+        yield 'list with null' => [static fn (): object => new WorkflowSubjectVariables(['ids' => [1, null]])];
+        yield 'list with list' => [static fn (): object => new WorkflowSubjectVariables(['ids' => [[1]]])];
+        yield 'list with object' => [static fn (): object => new WorkflowSubjectVariables(['ids' => [new stdClass()]])];
+        yield 'mixed list' => [static fn (): object => new WorkflowSubjectVariables(['ids' => [1, 'a']])];
+        yield 'list with NAN' => [static fn (): object => new WorkflowSubjectVariables(['ids' => [NAN]])];
+        yield 'list with long string' => [static fn (): object => new WorkflowSubjectVariables(['ids' => [str_repeat('a', 1025)]])];
+        yield 'system actor name' => [static fn (): object => WorkflowActorRef::system('Bad Name')];
+        yield 'empty system actor name' => [static fn (): object => WorkflowActorRef::system('')];
     }
 
     /**
@@ -71,6 +82,27 @@ final class TenancyValueObjectsTest extends TestCase
         self::assertFalse($variables->has('type'));
         self::assertNull($variables->get('type'));
         self::assertSame(['days' => 2, 'manager' => null], $variables->all());
+        self::assertFalse($variables->isList('days'));
+        self::assertSame([], $variables->lists());
+
+        // Since 2.5: lists of one scalar type; get() / all() keep returning scalars only.
+        $lists = new WorkflowSubjectVariables(['days' => 2, 'topics' => ['a', 'b'], 'ids' => [1, 2.5], 'empty' => []]);
+        self::assertTrue($lists->has('topics'));
+        self::assertTrue($lists->isList('topics'));
+        self::assertTrue($lists->isList('empty'));
+        self::assertFalse($lists->isList('missing'));
+        self::assertSame(['a', 'b'], $lists->getList('topics'));
+        self::assertSame([], $lists->getList('days'));
+        self::assertSame([], $lists->getList('missing'));
+        self::assertNull($lists->get('topics'));
+        self::assertSame(['days' => 2], $lists->all());
+        self::assertSame(['topics' => ['a', 'b'], 'ids' => [1, 2.5], 'empty' => []], $lists->lists());
+        self::assertCount(200, (new WorkflowSubjectVariables(['ids' => range(1, 200)]))->getList('ids'));
+
+        $system = WorkflowActorRef::system('workflow_timer');
+        self::assertSame('system:workflow_timer', $system->id);
+        self::assertTrue($system->system);
+        self::assertFalse((new WorkflowActorRef('system:x'))->system);
 
         $pin = new WorkflowSubjectPin('org-a', 'leave', 'leave-1', new WorkflowDefinition('Leave', 'leave', 'a', 'App\\Leave'));
         self::assertNull($pin->getId());

@@ -9,6 +9,7 @@ use Nowo\WorkflowBundle\Contract\WorkflowSubjectVariablesProviderInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowTransitionPermissionCheckerInterface;
 use Nowo\WorkflowBundle\Expression\GuardExpression;
 use Nowo\WorkflowBundle\Model\WorkflowSubject;
+use Nowo\WorkflowBundle\Model\WorkflowSubjectVariables;
 use Nowo\WorkflowBundle\Model\WorkflowTransitionPermissionCheck;
 use Nowo\WorkflowBundle\Service\DatabaseMetadataStore;
 use Nowo\WorkflowBundle\Tenancy\TenancyContext;
@@ -26,7 +27,8 @@ use function is_string;
  *
  * - **permission**: {@see WorkflowTransitionPermissionCheckerInterface} decides in the subject's context;
  * - **condition**: a {@see GuardExpression} over the host's whitelisted subject variables
- *   ({@see WorkflowSubjectVariablesProviderInterface}).
+ *   ({@see WorkflowSubjectVariablesProviderInterface}) and, since 2.5, the built-in `system_actor` (true while a system
+ *   actor applies the transition, e.g. a timer).
  *
  * Fail closed: a guard whose port is not configured, a condition that is false or cannot be evaluated, and a port
  * that throws all block the transition (the failure is logged without values). Transitions without guards (every 1.14 transition) are untouched.
@@ -38,6 +40,9 @@ final readonly class TransitionGuardSubscriber implements EventSubscriberInterfa
     public const CODE_PERMISSION = 'nowo_workflow.permission_denied';
 
     public const CODE_CONDITION = 'nowo_workflow.condition_not_met';
+
+    /** Built-in condition variable (since 2.5): true while a system actor applies the transition. */
+    public const SYSTEM_ACTOR_VARIABLE = 'system_actor';
 
     public function __construct(
         private TenancyContext $tenancy,
@@ -106,7 +111,12 @@ final readonly class TransitionGuardSubscriber implements EventSubscriberInterfa
         }
 
         try {
-            return GuardExpression::evaluate($condition, $this->variablesProvider->variablesOf(new WorkflowSubject($event->getSubject(), $event->getWorkflowName())));
+            $variables = $this->variablesProvider->variablesOf(new WorkflowSubject($event->getSubject(), $event->getWorkflowName()));
+            // Since 2.5: the built-in `system_actor` (true while a system actor applies the transition) overrides a host
+            // variable of that name, so a host value can never pretend to be the system.
+            $variables = new WorkflowSubjectVariables([...$variables->all(), ...$variables->lists(), self::SYSTEM_ACTOR_VARIABLE => $this->tenancy->currentActor()?->system === true]);
+
+            return GuardExpression::evaluate($condition, $variables);
         } catch (Throwable $exception) {
             // GuardExpressionException, invalid variables or a failing host port: blocked, logged without values.
             $this->logBlocked($event, $exception);

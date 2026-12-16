@@ -7,6 +7,7 @@ namespace Nowo\WorkflowBundle\Tests\Unit\Service;
 use Nowo\WorkflowBundle\Entity\WorkflowDefinition;
 use Nowo\WorkflowBundle\Entity\WorkflowPlace;
 use Nowo\WorkflowBundle\Entity\WorkflowTransition;
+use Nowo\WorkflowBundle\Enum\WorkflowTimerUnit;
 use Nowo\WorkflowBundle\Enum\WorkflowType;
 use Nowo\WorkflowBundle\Service\WorkflowGraphPresenter;
 use PHPUnit\Framework\TestCase;
@@ -195,5 +196,21 @@ final class WorkflowGraphPresenterTest extends TestCase
         self::assertSame(['draft' => 0, 'done' => 1], $layout['ranks']);
         self::assertNotNull($layout['diagram']);
         self::assertCount(2, $layout['diagram']['edges']);
+    }
+
+    public function testTimersAndMetadataArePresented(): void
+    {
+        $definition = new WorkflowDefinition('Mail', 'mail', 'sent', 'App\\Mail');
+        $definition->addPlace((new WorkflowPlace('sent', null, 0))->setMetadata(['urgent' => true, 'sla' => 4]));
+        $definition->addPlace((new WorkflowPlace('reminded', null, 1))->setMetadata(['ready' => false]));
+        $remind = (new WorkflowTransition('remind', ['sent'], ['reminded']))->setTimer(3, WorkflowTimerUnit::Hours);
+        $remind->setMetadata(['topics' => ['a', 'b'], 'ratio' => 0.5]);
+        $definition->addTransition($remind);
+
+        $graph = (new WorkflowGraphPresenter())->present($definition);
+        self::assertSame(['sla' => '4', 'urgent' => 'true'], $graph['places'][0]['metadata']);
+        self::assertSame(['ready' => 'false'], $graph['places'][1]['metadata']);
+        self::assertSame([3, 'hours'], [$graph['transitions'][0]['timerDelay'], $graph['transitions'][0]['timerUnit']]);
+        self::assertSame(['ratio' => '0.5', 'topics' => 'a, b'], $graph['transitions'][0]['metadata']);
     }
 }

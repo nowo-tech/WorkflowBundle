@@ -29,6 +29,7 @@ use Nowo\WorkflowBundle\Model\WorkflowMarkingView;
 use Nowo\WorkflowBundle\Model\WorkflowPinResult;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
 use Nowo\WorkflowBundle\Tenancy\WorkflowDefinitionLocator;
+use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Workflow\Exception\NotEnabledTransitionException;
 use Symfony\Component\Workflow\Exception\UndefinedTransitionException;
@@ -37,9 +38,11 @@ use Symfony\Component\Workflow\Transition;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Throwable;
 
+use function array_intersect;
 use function array_keys;
 use function array_map;
 use function array_values;
+use function count;
 use function implode;
 use function is_a;
 use function sort;
@@ -56,6 +59,18 @@ final class WorkflowApplicator
 {
     /** Workflow context flag of a transition applied automatically (since 1.15). */
     public const CONTEXT_AUTOMATIC = 'nowo_workflow_automatic';
+
+    /** Workflow context flag of a transition applied by the timer runner (since 2.5). */
+    public const CONTEXT_TIMER = 'nowo_workflow_timer';
+
+    /** {@see applyTimed()} outcome: the transition was applied. */
+    public const TIMED_FIRED = 'fired';
+
+    /** {@see applyTimed()} outcome: the subject left the source place, or the version that runs has no such timer. */
+    public const TIMED_STALE = 'stale';
+
+    /** {@see applyTimed()} outcome: a guard (permission or condition) blocks the transition. */
+    public const TIMED_BLOCKED = 'blocked';
 
     /**
      * Creates the applicator with the registry, repository, resolver and entity manager.
@@ -145,6 +160,76 @@ final class WorkflowApplicator
     public function applyWithAutomatic(object $subject, string $workflowSlug, string $transitionName): array
     {
         return $this->applyWithDefinition($subject, $this->definitionFor($subject, $workflowSlug), $transitionName);
+    }
+
+    /**
+     * Applies a timed transition whose delay elapsed (since 2.5, used by the timer runner), then the automatic
+     * transitions that follow, under the workflow's concurrency control like apply*().
+     *
+     * The subject must still be in the transition's source place(s) and the version that runs (its pinned version)
+     * must still have that timer, else nothing is applied ({@see self::TIMED_STALE}). A guard that blocks the
+     * transition leaves the subject unchanged ({@see self::TIMED_BLOCKED}). The workflow context carries
+     * {@see self::CONTEXT_AUTOMATIC} and {@see self::CONTEXT_TIMER}.
+     *
+     * @throws WorkflowConflictException when a concurrent write changed the subject (nothing committed)
+     *
+     * @return self::TIMED_* the outcome
+     *
+     * @internal
+     */
+    public function applyTimed(object $subject, string $workflowSlug, string $transitionName): string
+    {
+        $definition = $this->definitionFor($subject, $workflowSlug);
+        $this->assertSubjectSupported($subject, $definition);
+        $definition = $this->locator?->ensurePinned($subject, $definition) ?? $definition;
+        $timed      = null;
+        foreach ($definition->getTransitions() as $transition) {
+            if ($transition->getName() === $transitionName && $transition->hasTimer() && WorkflowShapeValidator::timerViolation($transition) === null) {
+                $timed = $transition;
+            }
+        }
+        $workflow = $this->workflowFor($definition);
+        $marked   = array_keys($workflow->getMarking($subject)->getPlaces());
+        $inSource = $timed !== null ? array_intersect($timed->getFromPlaces(), $marked) : [];
+        if ($timed === null || $inSource === [] || ($definition->getType() !== WorkflowType::StateMachine && count($inSource) !== count($timed->getFromPlaces()))) {
+            return self::TIMED_STALE;
+        }
+
+        $outcome = self::TIMED_FIRED;
+        $this->writeUnit($subject, $definition, function () use ($workflow, $subject, $transitionName, $definition, &$outcome): array {
+            try {
+                $workflow->apply($subject, $transitionName, [self::CONTEXT_AUTOMATIC => true, self::CONTEXT_TIMER => true]);
+            } catch (NotEnabledTransitionException) {
+                $outcome = self::TIMED_BLOCKED;
+
+                return [false, []];
+            }
+
+            return [true, $this->runAutomatic($definition, $workflow, $subject)];
+        });
+
+        return $outcome === self::TIMED_BLOCKED ? self::TIMED_BLOCKED : self::TIMED_FIRED;
+    }
+
+    /**
+     * The timed transitions of the version the subject runs and its marked places (since 2.5, used by the timer runner).
+     *
+     * @throws WorkflowNotFoundException
+     *
+     * @return array{0: array<string, array{from: list<string>, seconds: int, any: bool}>, 1: list<string>}
+     *
+     * @internal
+     */
+    public function timerState(object $subject, string $workflowSlug): array
+    {
+        $definition = $this->definitionFor($subject, $workflowSlug);
+        $this->assertSubjectSupported($subject, $definition);
+        $workflow = $this->workflowFor($definition);
+
+        return [
+            TimerScheduleSubscriber::timers($workflow->getMetadataStore()->getMetadata(DatabaseMetadataStore::TIMERS)),
+            array_values(array_map('strval', array_keys($workflow->getMarking($subject)->getPlaces()))),
+        ];
     }
 
     /**

@@ -7,11 +7,14 @@ namespace Nowo\WorkflowBundle\DependencyInjection;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\UiKitBundle\Theme\ThemeSlots;
+use Nowo\WorkflowBundle\Actor\SystemActorScope;
 use Nowo\WorkflowBundle\Audit\AfterCommitDispatcher;
 use Nowo\WorkflowBundle\Audit\AuditMiddleware;
 use Nowo\WorkflowBundle\Bridge\SearchKit\WorkflowRequestSearchDefinition;
 use Nowo\WorkflowBundle\Collation\WorkflowExactKeyColumns;
 use Nowo\WorkflowBundle\Contract\WorkflowDefinitionCatalogInterface;
+use Nowo\WorkflowBundle\Contract\WorkflowSystemActorInterface;
+use Nowo\WorkflowBundle\Contract\WorkflowTimersInterface;
 use Nowo\WorkflowBundle\Contract\WorkflowVersionManagerInterface;
 use Nowo\WorkflowBundle\Controller\DashboardController;
 use Nowo\WorkflowBundle\Controller\WorkflowDefinitionController;
@@ -26,11 +29,13 @@ use Nowo\WorkflowBundle\EventListener\TransitionGuardSubscriber;
 use Nowo\WorkflowBundle\EventListener\WorkflowUiRouteContextSubscriber;
 use Nowo\WorkflowBundle\EventListener\WorkflowUnitOfWorkSubscriber;
 use Nowo\WorkflowBundle\Http\WorkflowUiTenancy;
+use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
 use Nowo\WorkflowBundle\Repository\WorkflowDefinitionRepository;
 use Nowo\WorkflowBundle\Search\WorkflowRequestSearchOptions;
 use Nowo\WorkflowBundle\Service\DatabaseWorkflowRegistry;
 use Nowo\WorkflowBundle\Service\DemoSeedService;
 use Nowo\WorkflowBundle\Service\WorkflowApplicator;
+use Nowo\WorkflowBundle\Service\WorkflowDefinitionBuilder;
 use Nowo\WorkflowBundle\Service\WorkflowDefinitionCatalog;
 use Nowo\WorkflowBundle\Service\WorkflowResolver;
 use Nowo\WorkflowBundle\Service\WorkflowVersioning;
@@ -44,6 +49,11 @@ use Nowo\WorkflowBundle\Tenancy\SecurityTokenActorProvider;
 use Nowo\WorkflowBundle\Tenancy\SubjectPinStore;
 use Nowo\WorkflowBundle\Tenancy\TenancyContext;
 use Nowo\WorkflowBundle\Tenancy\WorkflowDefinitionLocator;
+use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimers;
+use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimersHandler;
+use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
+use Nowo\WorkflowBundle\Timer\WorkflowTimerRunner;
+use Nowo\WorkflowBundle\Timer\WorkflowTimerStore;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
@@ -316,7 +326,9 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
         $container->setParameter(Configuration::ALIAS . '.web_ui.locales', $webUi['locales']);
 
         $this->registerConfigProvider($container, $config['runtime_settings']['source']);
+        $this->registerMetadataSchema($container, $config['metadata']);
         $this->registerTenancy($container, $config);
+        $this->registerTimers($container, $config['timers']);
         $this->registerExactKeyColumns($container);
         $this->registerSearchKit($container, $config['search_kit']);
 
@@ -385,22 +397,29 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
 
         $container->register(SecurityTokenActorProvider::class, SecurityTokenActorProvider::class)
             ->setArguments([new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
+        // Since 2.5: the system actor port (hosts and the timer runner apply transitions as a system actor).
+        $container->register(SystemActorScope::class, SystemActorScope::class)->addTag('kernel.reset', ['method' => 'reset']);
+        $container->setAlias(WorkflowSystemActorInterface::class, SystemActorScope::class);
         $container->register(TenancyContext::class, TenancyContext::class)
             ->setArguments([
                 $ref($tenancy['tenant_resolver']),
                 $ref($tenancy['subject_reference_resolver']),
                 $ref($tenancy['actor_provider']) ?? new Reference(SecurityTokenActorProvider::class),
+                new Reference(SystemActorScope::class),
             ]);
         $container->register(SubjectPinStore::class, SubjectPinStore::class)->setAutowired(true);
         $container->register(CloneStructureLock::class, CloneStructureLock::class)
-            ->setArguments([new Reference(WorkflowDefinitionRepository::class), $enabled && $tenancy['lock_clone_structure']]);
+            ->setArguments([new Reference(WorkflowDefinitionRepository::class), $enabled && $tenancy['lock_clone_structure'], new Reference(WorkflowMetadataSchema::class)]);
         $container->register(WorkflowDefinitionLocator::class, WorkflowDefinitionLocator::class)->setAutowired(true)
             ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE));
         // Internal since 2.0: the admin UI and WorkflowVersionManager call it with the definitions they loaded.
         $container->register(WorkflowVersioning::class, WorkflowVersioning::class)->setAutowired(true)->setPublic(false)
             ->setArgument('$lockCloneStructure', $enabled && $tenancy['lock_clone_structure'])
             // Since 2.2: the Retry-After of a conflict while claiming a version number.
-            ->setArgument('$retryAfterSeconds', '%nowo_workflow.runtime.concurrency.retry_after%');
+            ->setArgument('$retryAfterSeconds', '%nowo_workflow.runtime.concurrency.retry_after%')
+            // Since 2.5: published versions fit the metadata schema; a forgotten subject loses its timers.
+            ->setArgument('$metadataSchema', new Reference(WorkflowMetadataSchema::class))
+            ->setArgument('$timers', new Reference(WorkflowTimerStore::class, ContainerInterface::NULL_ON_INVALID_REFERENCE));
         // Since 1.19, the only versioning port since 2.0 (REQ-ARCH-001 rule 1): hosts call it, and decorate or replace
         // it to change what their callers get.
         $container->register(WorkflowVersionManager::class, WorkflowVersionManager::class)->setAutowired(true)->setPublic(false);
@@ -472,6 +491,68 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
             ->setArguments([new Reference(AfterCommitDispatcher::class), new Reference(TenancyContext::class)])
             ->addTag('kernel.event_subscriber');
         $container->getDefinition(WorkflowApplicator::class)->setArgument('$audit', new Reference(AfterCommitDispatcher::class));
+    }
+
+    /**
+     * Since 2.5: the typed metadata schema of places and transitions (`metadata`), used by the editor, the publish
+     * checks, the structure lock and the workflow builder (checked again at load).
+     *
+     * @param array{places: array<string, array<string, mixed>>, transitions: array<string, array<string, mixed>>} $metadata
+     */
+    private function registerMetadataSchema(ContainerBuilder $container, array $metadata): void
+    {
+        $container->register(WorkflowMetadataSchema::class, WorkflowMetadataSchema::class)
+            ->setFactory([WorkflowMetadataSchema::class, 'fromConfig'])
+            ->setArguments([$metadata]);
+        $container->getDefinition(WorkflowDefinitionBuilder::class)
+            ->setArgument('$metadataSchema', new Reference(WorkflowMetadataSchema::class))
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE));
+    }
+
+    /**
+     * Since 2.5: timed transitions (`timers`). Off by default: nothing is registered, the editor shows no timer field and
+     * WorkflowTimersInterface does not exist.
+     *
+     * @param array{enabled: bool, subject_loader: string|null, batch_size: int, lease_seconds: int, retry_after: int, max_overdue_hours: int, actor: string} $timers
+     */
+    private function registerTimers(ContainerBuilder $container, array $timers): void
+    {
+        $container->setParameter(Configuration::ALIAS . '.timers.enabled', $timers['enabled']);
+        $container->getDefinition(WorkflowDefinitionController::class)->setArgument('$timersEnabled', $timers['enabled']);
+        if (!$timers['enabled'] || $timers['subject_loader'] === null) {
+            return;
+        }
+        $clock  = new Reference('clock', ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $logger = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $container->register(WorkflowTimerStore::class, WorkflowTimerStore::class)
+            ->setArguments([new Reference(WorkflowDefinitionRepository::class)]);
+        $container->register(TimerScheduleSubscriber::class, TimerScheduleSubscriber::class)
+            ->setArguments([new Reference(WorkflowTimerStore::class), new Reference(TenancyContext::class), $clock, $logger])
+            ->addTag('kernel.event_subscriber');
+        $container->register(WorkflowTimerRunner::class, WorkflowTimerRunner::class)
+            ->setArguments([
+                new Reference(WorkflowTimerStore::class),
+                new Reference(WorkflowApplicator::class),
+                new Reference(TimerScheduleSubscriber::class),
+                new Reference(TenancyContext::class),
+                new Reference(SystemActorScope::class),
+                new Reference($timers['subject_loader']),
+                new Reference('doctrine', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference(AfterCommitDispatcher::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                $clock,
+                $logger,
+                $timers['batch_size'],
+                $timers['lease_seconds'],
+                $timers['retry_after'],
+                $timers['max_overdue_hours'],
+                $timers['actor'],
+            ]);
+        $container->setAlias(WorkflowTimersInterface::class, WorkflowTimerRunner::class);
+        // Used only when Messenger is installed (the handler has no Messenger type).
+        $container->register(RunDueWorkflowTimersHandler::class, RunDueWorkflowTimersHandler::class)
+            ->setArguments([new Reference(WorkflowTimersInterface::class)])
+            ->addTag('messenger.message_handler', ['handles' => RunDueWorkflowTimers::class]);
     }
 
     /**

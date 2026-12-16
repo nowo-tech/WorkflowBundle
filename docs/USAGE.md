@@ -13,6 +13,12 @@
   - [Slugs and transition names are configuration](#slugs-and-transition-names-are-configuration)
 - [Runtime port (1.15)](#runtime-port-115)
 - [Definition catalog port (2.1)](#definition-catalog-port-21)
+- [Timed transitions (2.5)](#timed-transitions-25)
+  - [Running the due timers](#running-the-due-timers)
+  - [Downtime and catch-up](#downtime-and-catch-up)
+- [System actor (2.5)](#system-actor-25)
+- [Metadata of places and transitions (2.5)](#metadata-of-places-and-transitions-25)
+- [Conditions: the `in` operator (2.5)](#conditions-the-in-operator-25)
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
   - [Keep the domain in charge](#keep-the-domain-in-charge)
   - [Known limitations](#known-limitations)
@@ -348,6 +354,147 @@ final readonly class ProvisionOrganizationWorkflows
   is re-checked byte for byte in PHP.
 - The writes go through the bundle's private entity manager, never yours; inside a transaction you opened they join it
   (a savepoint protects the refused write).
+
+## Timed transitions (2.5)
+
+A transition can fire on its own once a subject has been in its source place for a while: "remind after 3 days",
+"escalate after 48 hours". In the editor a transition gets **Apply automatically after** (a positive whole number) and a
+**unit** (`hours` or `days`). It is off by default:
+
+```yaml
+# config/packages/nowo_workflow.yaml
+nowo_workflow:
+    tenancy:
+        subject_reference_resolver: App\Workflow\SubjectReferences   # required: timers store the subject reference
+    timers:
+        enabled: true
+        subject_loader: App\Workflow\SubjectLoader   # WorkflowSubjectLoaderInterface: reference -> managed entity
+        batch_size: 100          # timers fired per run (1..1000)
+        lease_seconds: 300       # a claimed timer is reserved for one runner this long (10..3600)
+        retry_after: 60          # a timer that hit a conflict or an error is tried again this many seconds later
+        max_overdue_hours: 0     # 0 = always catch up; N = a timer more than N hours late is dropped
+        actor: workflow_timer    # the system actor id is "system:workflow_timer"
+```
+
+- **Due time.** When a subject **enters** the source place of a timed transition (any database workflow transition,
+  the initial marking included), a row is stored in `workflow_timer` with the entry time and the due time, both in
+  **UTC** (a day is 24 hours: there is no calendar or business-day logic). When the subject leaves the place the row is
+  removed. Entering the place again (a self-loop transition included) restarts its timers. The delay of the version
+  the subject runs is used; editing it later does not move timers already running.
+- **Firing.** The runner applies the transition with the context `automatic` and `timer` set, as the
+  [system actor](#system-actor-25). Guards still apply: a permission checker or a condition can refuse it. A timer whose
+  subject is no longer in the place is dropped as `stale`; one whose transition is not enabled at the due time (a guard
+  says no) is dropped as `blocked` (it is **not** retried: enter the place again to start it again). Each skip
+  dispatches `Event\WorkflowTimerSkippedEvent` (reasons `stale`, `blocked`, `not_found`, `overdue`).
+- **Audit.** An applied timed transition dispatches `WorkflowTransitionAppliedEvent` after the commit with
+  `systemActor: true` and `timed: true`; the actor id is `system:<timers.actor>`.
+- **Concurrency (REQ-RUNTIME-003).** The runner applies the transition through the same concurrency guard as a person:
+  if someone applies a transition to the same subject at the same moment, one of them gets a
+  `WorkflowConflictException` (409 in the UI). A runner that loses keeps the timer and tries again after `retry_after`;
+  a person that loses gets the 409 and the page reloads the new state.
+- A transition is either **automatic** (fires as soon as it is enabled) or **timed**, not both.
+- Timers need subjects managed by Doctrine: the runner flushes and commits the subject's own entity manager (never
+  clears it, never touches other entities' changes in a separate request). The loader must return the entity or null.
+
+```php
+use Nowo\WorkflowBundle\Contract\WorkflowSubjectLoaderInterface;
+use Nowo\WorkflowBundle\Model\WorkflowSubjectRef;
+
+final class SubjectLoader implements WorkflowSubjectLoaderInterface
+{
+    public function __construct(private readonly EntityManagerInterface $em) {}
+
+    public function load(string $subjectClass, WorkflowSubjectRef $reference): ?object
+    {
+        return $this->em->find($subjectClass, $reference->id); // null = the subject is gone: the timer is dropped
+    }
+}
+```
+
+`Contract\WorkflowTimersInterface` also offers `pending($subject, $slug)` (the running timers, soonest first) and
+`schedule($subject, $slug)` (start the timers of the current marking for a subject whose marking was stored without the
+workflow, e.g. an import).
+
+### Running the due timers
+
+Nothing fires until something calls `WorkflowTimersInterface::runDue()`. Pick one:
+
+- **Cron / systemd timer:** `php bin/console nowo:workflow:timers:run` every minute (`--limit=N` caps the batch).
+  The exit code is 1 when a timer failed with an unexpected error (it is retried later).
+- **Messenger / Symfony Scheduler:** dispatch `Nowo\WorkflowBundle\Timer\RunDueWorkflowTimers` (e.g. a
+  `RecurringMessage::every('1 minute', new RunDueWorkflowTimers())` in your schedule); the bundle registers its handler.
+
+Several workers, replicas or overlapping cron runs are safe: each due row is **claimed** with a conditional `UPDATE`
+(a lease of `lease_seconds`), so exactly one runner fires it; a runner that crashes mid-run leaves a lease that expires
+and the timer is picked up again. A timer fires **at most once per entry into the place**: after the transition its row
+is gone, and the subject's marking is checked again under the concurrency lock before applying. The runner keeps no
+state between runs (FrankenPHP worker mode, Messenger consumers).
+
+### Downtime and catch-up
+
+Due times are stored, not computed from the last run: after downtime the next run fires everything that became due
+meanwhile, **the most overdue first**, `batch_size` per run (later runs take the rest). This is bounded: one run never
+fires more than `batch_size` timers. For timers that make no sense late (a "remind tomorrow" after a week down), set
+`max_overdue_hours`: a timer more than that late is dropped with the reason `overdue` instead of fired.
+
+## System actor (2.5)
+
+`Contract\WorkflowSystemActorInterface` applies transitions as a **system actor**, a service that is not a person:
+
+```php
+use Nowo\WorkflowBundle\Model\WorkflowActorRef;
+
+$systemActor->runAs(WorkflowActorRef::system('mailer'), fn () => $applicator->apply($subject, 'remind'));
+```
+
+- During the operation the current actor is `system:mailer` with `WorkflowActorRef::$system` true: the permission
+  checker gets it, conditions can test the built-in variable `system_actor` (`true` / `false`, e.g.
+  `system_actor == false` for "people only"), and `WorkflowTransitionAppliedEvent::$systemActor` is true.
+- The actor provider can never return a system actor (a host user id starting with `system:` is still a person, its
+  `system` flag is false): only `runAs()` makes one. The previous actor is restored after the call, also on error.
+
+## Metadata of places and transitions (2.5)
+
+Places and transitions may carry **typed metadata** that host code reads at runtime
+(`$workflow->getMetadataStore()->getPlaceMetadata('submitted')['sla_hours']`). Only the keys the host declares exist:
+
+```yaml
+nowo_workflow:
+    metadata:
+        places:
+            sla_hours: { type: int, min: 1, max: 720, editable_when_locked: true }
+            color: { type: string, max_length: 16 }
+        transitions:
+            topics: { type: list, item_type: string, max_items: 10, max_length: 32 }
+            notify: { type: bool }
+```
+
+- Types: `string` (`max_length`, default 255, at most 1024), `int` / `float` (`min`, `max`), `bool`, `list` of
+  `string` or `int` items (`max_items`, default 20, at most 200). `required: true` makes a key mandatory; `label` is
+  the editor label (a translation key of your domain or plain text).
+- Key names: lower-case letters, digits and `_`, starting with a letter, at most 64; `label*` and `nowo_*` are
+  reserved. At most 32 keys per scope and 8 KB of JSON per place or transition.
+- **Validated** on save (editor form), on publish (`WorkflowVersioning::publish()` refuses a version that does not fit
+  the schema) and by `nowo:workflow:lint`. At load, a value that does not fit the current schema (a key removed from
+  the configuration, a type changed) is **dropped** with a warning: the workflow still runs.
+- Only plain values are stored (JSON scalars and lists): no object, no nested map.
+
+## Conditions: the `in` operator (2.5)
+
+A condition can test a value against a list:
+
+```
+topic in ['reports', 'time']
+days not in [6, 7]
+topic in allowed_topics
+```
+
+- A literal list holds numbers, strings **or** booleans (one type, no `null`), at most 50 items. A list **variable** comes from
+  the variables provider (`WorkflowSubjectVariables` accepts lists of scalars of one type, at most 200 items) and may
+  only be used on the right of `in`.
+- Strict types like the other operators: comparing a string with a list of numbers is an error (the transition is
+  blocked). `null in [...]` and anything in an empty list are false.
+- `in` is now a keyword: a variable called `in` can no longer be used in a condition.
 
 ## Using it from a DDD / hexagonal application
 
