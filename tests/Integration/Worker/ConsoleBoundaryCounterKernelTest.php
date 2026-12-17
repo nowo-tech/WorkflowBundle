@@ -24,6 +24,12 @@ use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+use Symfony\Component\Messenger\Event\WorkerStoppedEvent;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Worker;
 
 use function sys_get_temp_dir;
 
@@ -202,12 +208,13 @@ final class ConsoleBoundaryCounterKernelTest extends TestCase
             throw new RuntimeException('error listener');
         };
 
-        $dispatcher->dispatch(new stdClass(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_RECEIVED);
+        $envelope = new Envelope(new stdClass());
+        $dispatcher->dispatch(new WorkerMessageReceivedEvent($envelope, 'async'), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_RECEIVED);
         $dispatcher->addListener(ConsoleEvents::ERROR, $throw);
         $this->runCommand($application, 'app:fail');
         $dispatcher->removeListener(ConsoleEvents::ERROR, $throw);
-        $dispatcher->dispatch(new stdClass(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_FAILED);
-        $dispatcher->dispatch(new stdClass(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_STOPPED);
+        $dispatcher->dispatch(new WorkerMessageFailedEvent($envelope, 'async', new RuntimeException('handler failed')), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_FAILED);
+        $dispatcher->dispatch(new WorkerStoppedEvent(new Worker([], new MessageBus())), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_STOPPED);
 
         self::assertSame(200, self::send($this->kernel(), '/workflow/definitions', 'admin')->getStatusCode());
         $this->assertNextOutermostCommandClears($application);
