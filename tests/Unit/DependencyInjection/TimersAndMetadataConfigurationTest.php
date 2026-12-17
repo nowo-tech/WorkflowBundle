@@ -10,7 +10,6 @@ use Nowo\WorkflowBundle\Contract\WorkflowTimersInterface;
 use Nowo\WorkflowBundle\DependencyInjection\Configuration;
 use Nowo\WorkflowBundle\DependencyInjection\NowoWorkflowExtension;
 use Nowo\WorkflowBundle\Metadata\WorkflowMetadataSchema;
-use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimers;
 use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimersHandler;
 use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
 use Nowo\WorkflowBundle\Timer\WorkflowTimerRunner;
@@ -18,6 +17,8 @@ use Nowo\WorkflowBundle\Timer\WorkflowTimerStore;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionAttribute;
+use ReflectionClass;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -102,7 +103,11 @@ final class TimersAndMetadataConfigurationTest extends TestCase
         self::assertSame('app.loader', (string) $on->getDefinition(WorkflowTimerRunner::class)->getArgument(5));
         self::assertSame(7, $on->getDefinition(WorkflowTimerRunner::class)->getArgument(11));
         self::assertSame(9, $on->getDefinition(WorkflowTimerRunner::class)->getArgument(16));
-        self::assertSame([['handles' => RunDueWorkflowTimers::class]], $on->getDefinition(RunDueWorkflowTimersHandler::class)->getTag('messenger.message_handler'));
+        // REQ-SF-003: the handler is registered by Messenger's autoconfiguration of #[AsMessageHandler], not by a manual tag.
+        self::assertTrue($on->getDefinition(RunDueWorkflowTimersHandler::class)->isAutoconfigured());
+        self::assertFalse($on->getDefinition(RunDueWorkflowTimersHandler::class)->hasTag('messenger.message_handler'));
+        $attributes = (new ReflectionClass(RunDueWorkflowTimersHandler::class))->getAttributes();
+        self::assertSame(['Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler'], array_map(static fn (ReflectionAttribute $a): string => $a->getName(), $attributes));
         self::assertTrue($on->getDefinition(TimerScheduleSubscriber::class)->hasTag('kernel.event_subscriber'));
     }
 

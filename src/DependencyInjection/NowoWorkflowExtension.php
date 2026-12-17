@@ -49,7 +49,6 @@ use Nowo\WorkflowBundle\Tenancy\SecurityTokenActorProvider;
 use Nowo\WorkflowBundle\Tenancy\SubjectPinStore;
 use Nowo\WorkflowBundle\Tenancy\TenancyContext;
 use Nowo\WorkflowBundle\Tenancy\WorkflowDefinitionLocator;
-use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimers;
 use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimersHandler;
 use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
 use Nowo\WorkflowBundle\Timer\WorkflowTimerRunner;
@@ -550,10 +549,11 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
                 $timers['max_attempts'],
             ]);
         $container->setAlias(WorkflowTimersInterface::class, WorkflowTimerRunner::class);
-        // Used only when Messenger is installed (the handler has no Messenger type).
+        // Used only when Messenger is installed: the handler carries #[AsMessageHandler], which Messenger's autoconfiguration
+        // turns into the `messenger.message_handler` tag (the attribute is inert, and the class loads, without Messenger).
         $container->register(RunDueWorkflowTimersHandler::class, RunDueWorkflowTimersHandler::class)
             ->setArguments([new Reference(WorkflowTimersInterface::class), new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE), $logger])
-            ->addTag('messenger.message_handler', ['handles' => RunDueWorkflowTimers::class]);
+            ->setAutoconfigured(true);
     }
 
     /**

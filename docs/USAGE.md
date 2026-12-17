@@ -440,6 +440,12 @@ Nothing fires until something calls `WorkflowTimersInterface::runDue()`. Pick on
   **Route it to an asynchronous transport, never handle it on a `sync://` transport inside a request:** the runner
   flushes and commits the subjects' entity manager, which inside a request would also write whatever the request has
   pending. The handler logs a warning when it runs while a request is on the stack.
+  The handler carries `#[AsMessageHandler]` (Messenger's autoconfiguration registers it; no manual tag).
+  **Failures and retries:** a timer that cannot fire is not an error of the message: the runner records the failure on
+  the timer (`retry_after`, doubling per try, at most `max_attempts`), so the message itself normally succeeds. If the
+  handler throws (database down), Messenger applies the retry strategy of the transport you routed it to; configure
+  `failure_transport` and `retry_strategy` there like for any message. Redelivery is safe: due rows are leased, so a
+  repeated or concurrent message never fires a timer twice.
 
 Several workers, replicas or overlapping cron runs are safe: each due row is **claimed** with a conditional `UPDATE`
 (a lease of `lease_seconds`), so exactly one runner fires it; a runner that crashes mid-run leaves a lease that expires

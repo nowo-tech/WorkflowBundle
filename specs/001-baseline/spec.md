@@ -103,6 +103,14 @@ Per SDD US-01–US-05: DB-backed definitions, CRUD UI with flow diagram, context
 - **FR-AUD-001**: After-commit dispatch: `AuditMiddleware`, `AuditDriver` and `AuditConnection` (DBAL 4) report transactions and savepoints to `AfterCommitDispatcher` (`TransactionObserverInterface`), which drops events of rolled-back or never committed work and dispatches the rest at a safe point, never from `postFlush`.
 - **FR-I18N-005**: Translatable place and transition labels (1.16): `LabelTranslationTrait` adds `label_key` / `label_domain`, `WorkflowLabelTranslator` resolves them with fallback to the plain label then the name, and `LabelTranslationConstraints` validates the editor fields against `tenancy.label_domains`.
 
+### Timers, system actor, metadata and runtime settings (2.4, 2.5)
+
+- **FR-TIMER-001** (2.5, `timers.enabled`, off by default): a transition fires automatically N hours or days after the subject entered its source place. `TimerScheduleSubscriber` stores due times (UTC, `WorkflowTimerStore`, entity `WorkflowTimer`, `WorkflowTimerUnit`) when a database workflow changes a marking; `WorkflowTimerRunner` (`WorkflowTimersInterface`: `runDue()`, `schedule()`, `pending()`) fires them. Each due row is leased with a conditional `UPDATE` (several workers fire it once, a crashed runner frees it when the lease ends); retries back off exponentially and a timer is dropped after `timers.max_attempts`; overdue timers fire the most overdue first, `timers.batch_size` per run, `timers.max_overdue_hours` drops too-late ones. The host provides `WorkflowSubjectLoaderInterface`; the runner checks tenant, reference and class of the loaded subject.
+- **FR-TIMER-002**: Entry points: `nowo:workflow:timers:run` (`RunTimersCommand`, exit code 1 on an unexpected error) and the Messenger message `RunDueWorkflowTimers` handled by `RunDueWorkflowTimersHandler` (`#[AsMessageHandler]`, REQ-SF-003; warns when handled inside a request; failure transport and retry policy in `docs/USAGE.md`, REQ-MSG-001). Results are `WorkflowTimerRunResult`; skipped timers dispatch `WorkflowTimerSkippedEvent`; `WorkflowTimerView` / `WorkflowTimerRow` expose the pending timers.
+- **FR-ACTOR-001** (2.5): `WorkflowSystemActorInterface::runAs(WorkflowActorRef::system(...), ...)` applies transitions as a service (`SystemActorScope`); the permission checker, the `system_actor` condition variable and `WorkflowTransitionAppliedEvent` see it; an actor provider cannot create one. Timed transitions run as `system:<timers.actor>`.
+- **FR-META-001** (2.5): typed metadata of places and transitions (`metadata.places` / `metadata.transitions`: string, int, float, bool, list) described by `WorkflowMetadataSchema` / `WorkflowMetadataField`, edited through `WorkflowMetadataType` and the `MetadataValuesTrait` of the entities, checked on save, on publish, by `nowo:workflow:lint` and on load.
+- **FR-RTS-001** (2.4, REQ-RUNTIME-004): `WorkflowConfigProviderInterface::current(): WorkflowConfig` serves `web_ui.list_page_size` per request; `ConfiguredWorkflowConfigProvider` is the default, `InstanceSettingsWorkflowConfigProvider` and `WorkflowRuntimeSettingsSection` apply with `runtime_settings.source: instance_settings`; `WorkflowSettings` classifies every configuration key (runtime or env-only).
+
 ---
 
 ## Non-goals
@@ -121,7 +129,7 @@ None at this time. Planned work must be added here (or under `FUT-*` IDs) with e
 
 ## Success Criteria
 
-- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (**182/182**, audited 2026-11-27 on 2.3.0).
+- **SC-001**: 100% of production files in `src/` appear in [`code-inventory.md`](code-inventory.md) with requirement IDs (**209/209**, audited 2026-12-17 on 2.5.0).
 - **SC-002**: Configuration keys in `docs/CONFIGURATION.md` match `Configuration.php`.
 - **SC-003**: `composer qa` / `make release-check` pass in CI (PHPUnit, PHPStan where applicable).
 - **SC-004**: No Packagist-visible behavior change without spec, inventory, and test updates.
