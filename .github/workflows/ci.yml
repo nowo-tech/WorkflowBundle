@@ -494,6 +494,43 @@ jobs:
         # their candidates: seedBeyondTheBound() stays false), so it is left out here, where any other skip fails the job.
         run: vendor/bin/phpunit --no-coverage --fail-on-skipped --exclude-filter testContractBoundedCandidatesGiveAnInexactTotal --group ${{ matrix.db.group }} tests/Integration/SearchKit
 
+  no-messenger:
+    # Audit ZMC-M1: hosts with timers enabled and FrameworkBundle but without symfony/messenger (a require-dev package
+    # here) must still compile; the handler is then neither autoconfigured nor tagged as a message handler.
+    name: Timers without symfony/messenger
+    runs-on: ubuntu-latest
+    needs: changes
+    env:
+      HEAVY: ${{ needs.changes.outputs.mode != 'light' }}
+    steps:
+      - name: Light mode (deps/docs-only PR) - nothing to do
+        if: env.HEAVY != 'true'
+        run: echo "Light mode, this job has nothing to do."
+      - name: Checkout code
+        if: env.HEAVY == 'true'
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        if: env.HEAVY == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies without symfony/messenger
+        if: env.HEAVY == 'true'
+        run: |
+          composer install --prefer-dist --no-progress --no-interaction
+          composer remove --dev symfony/messenger --no-interaction --no-progress
+          if php -r 'require "vendor/autoload.php"; exit(class_exists(Symfony\Component\Messenger\Attribute\AsMessageHandler::class) ? 0 : 1);'; then
+            echo "symfony/messenger is still installed"; exit 1
+          fi
+
+      - name: Kernel with timers compiles, handler not tagged
+        if: env.HEAVY == 'true'
+        run: vendor/bin/phpunit --no-coverage --fail-on-skipped --group messenger-optional
+
   cs-check:
     name: Code Style Check
     runs-on: ubuntu-latest

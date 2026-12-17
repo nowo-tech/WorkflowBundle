@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/workflow-bundle`  
-**Last audited**: 2026-11-27 (v2.3.0)
+**Last audited**: 2026-12-17 (v2.5.0)
 
 This file proves that **every production source artifact** under `src/` is referenced by the baseline specification. Test-only files under `tests/` and `*.test.ts` under `src/` are out of Packagist scope. Built assets under `Resources/public/` are documented as Vite/build outputs.
 
@@ -303,6 +303,38 @@ This file proves that **every production source artifact** under `src/` is refer
 | `Exception/WorkflowStructureLockedException.php` | Clone structure differs from the template | FR-ERR-002, FR-VER-004 |
 | `Exception/WorkflowConflictException.php` | Concurrent apply conflict (1.20) | FR-WF-004, FR-ERR-002 |
 
+## Timers, system actor, metadata and runtime settings (2.4, 2.5)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Timer/RunDueWorkflowTimers.php` | Messenger message that runs the due timers | FR-TIMER-002 |
+| `Timer/RunDueWorkflowTimersHandler.php` | `#[AsMessageHandler]` handler of the message | FR-TIMER-002 |
+| `Timer/TimerScheduleSubscriber.php` | Stores timers when a marking changes | FR-TIMER-001 |
+| `Timer/WorkflowTimerRow.php` | Row of the timer store | FR-TIMER-001 |
+| `Timer/WorkflowTimerRunner.php` | Leased runner of due timers | FR-TIMER-001 |
+| `Timer/WorkflowTimerStore.php` | Timer persistence and lease | FR-TIMER-001 |
+| `Contract/WorkflowTimersInterface.php` | Runner port (`runDue`, `schedule`, `pending`) | FR-TIMER-001 |
+| `Contract/WorkflowSubjectLoaderInterface.php` | Host port that loads the subject of a timer | FR-TIMER-001 |
+| `Entity/WorkflowTimer.php` | Timer entity | FR-TIMER-001 |
+| `Resources/config/doctrine/WorkflowTimer.orm.xml` | Timer mapping | FR-TIMER-001 |
+| `Enum/WorkflowTimerUnit.php` | Timer delay unit | FR-TIMER-001 |
+| `Event/WorkflowTimerSkippedEvent.php` | Skipped timer event | FR-TIMER-002 |
+| `Model/WorkflowTimerRunResult.php` | Result of a run | FR-TIMER-002 |
+| `Model/WorkflowTimerView.php` | Pending timer view | FR-TIMER-002 |
+| `Command/RunTimersCommand.php` | `nowo:workflow:timers:run` | FR-TIMER-002 |
+| `Actor/SystemActorScope.php` | System actor scope | FR-ACTOR-001 |
+| `Contract/WorkflowSystemActorInterface.php` | System actor port | FR-ACTOR-001 |
+| `Metadata/WorkflowMetadataField.php` | Typed metadata key | FR-META-001 |
+| `Metadata/WorkflowMetadataSchema.php` | Typed metadata schema | FR-META-001 |
+| `Entity/MetadataValuesTrait.php` | Metadata values of places and transitions | FR-META-001 |
+| `Form/WorkflowMetadataType.php` | Metadata form type | FR-META-001 |
+| `Settings/WorkflowConfigProviderInterface.php` | Runtime settings port | FR-RTS-001 |
+| `Settings/WorkflowConfig.php` | Runtime settings value object | FR-RTS-001 |
+| `Settings/ConfiguredWorkflowConfigProvider.php` | Default provider (configuration) | FR-RTS-001 |
+| `Settings/InstanceSettingsWorkflowConfigProvider.php` | Instance Settings provider | FR-RTS-001 |
+| `Settings/WorkflowRuntimeSettingsSection.php` | Instance Settings section | FR-RTS-001 |
+| `Settings/WorkflowSettings.php` | Classification of every configuration key | FR-RTS-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -330,6 +362,7 @@ This file proves that **every production source artifact** under `src/` is refer
 | Events and audit | 8 | 8 |
 | Commands and shape validation | 3 | 3 |
 | Further exceptions | 7 | 7 |
-| **Total production sources** | **182** | **182** |
+| Timers, system actor, metadata and runtime settings (2.4, 2.5) | 27 | 27 |
+| **Total production sources** | **209** | **209** |
 
-Audit: `git ls-files src | wc -l` → 182 (2026-11-27, 2.3.0).
+Audit: `git ls-files src | wc -l` → 209 (2026-12-17, 2.5.0).

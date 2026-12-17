@@ -36,12 +36,16 @@ use Nowo\WorkflowBundle\Tests\Support\Tenancy\HostSubjectLoader;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\HostTenancyPorts;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\RecordingAuditListener;
 use Nowo\WorkflowBundle\Tests\Support\Tenancy\RecordingVersioningDecorator;
+use Nowo\WorkflowBundle\Timer\RunDueWorkflowTimersHandler;
 use Nowo\WorkflowBundle\Timer\TimerScheduleSubscriber;
 use Nowo\WorkflowBundle\Timer\WorkflowTimerStore;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
@@ -52,6 +56,7 @@ use Symfony\Component\Security\Core\Authorization\Voter\RoleHierarchyVoter;
 use Symfony\Component\Security\Core\Role\RoleHierarchy;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
 
+use function array_keys;
 use function dirname;
 use function str_starts_with;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
@@ -104,6 +109,25 @@ final class TenancyTestKernel extends Kernel
     public function getProjectDir(): string
     {
         return dirname(__DIR__, 3);
+    }
+
+    /**
+     * Audit ZMC-M1: records, before the unused private services are removed, whether the timers' message handler was
+     * autoconfigured and which tags it got (parameters `test.timer_handler.*`, read by TimerHandlerMessengerKernelTest).
+     */
+    protected function build(ContainerBuilder $container): void
+    {
+        $container->addCompilerPass(new class implements CompilerPassInterface {
+            public function process(ContainerBuilder $container): void
+            {
+                if (!$container->hasDefinition(RunDueWorkflowTimersHandler::class)) {
+                    return;
+                }
+                $definition = $container->getDefinition(RunDueWorkflowTimersHandler::class);
+                $container->setParameter('test.timer_handler.autoconfigured', $definition->isAutoconfigured());
+                $container->setParameter('test.timer_handler.tags', array_keys($definition->getTags()));
+            }
+        }, PassConfig::TYPE_BEFORE_REMOVING);
     }
 
     public function getCacheDir(): string

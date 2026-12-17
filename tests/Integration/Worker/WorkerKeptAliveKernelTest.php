@@ -12,6 +12,8 @@ use Nowo\WorkflowBundle\Tests\Integration\Ports\PortsKernelSupport;
 use Nowo\WorkflowBundle\Tests\Integration\Ports\PortsTestKernel;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use stdClass;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
@@ -19,7 +21,10 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Contracts\EventDispatcher\Event;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 
 use function gc_collect_cycles;
 use function memory_get_usage;
@@ -119,11 +124,13 @@ final class WorkerKeptAliveKernelTest extends TestCase
             $command = new Command('app:test');
             $input   = new ArrayInput([]);
             $output  = new NullOutput();
-            // symfony/messenger is not installed here: its worker events are dispatched by name (as subscribed).
+            // Real Messenger worker events (the framework's own worker listeners run too), dispatched under the names the
+            // subscriber listens to (it has no Messenger type, so it also works without symfony/messenger).
+            $envelope = new Envelope(new stdClass());
             foreach ([
                 [[new ConsoleCommandEvent($command, $input, $output), WorkflowUnitOfWorkSubscriber::CONSOLE_COMMAND], [new ConsoleTerminateEvent($command, $input, $output, 0), WorkflowUnitOfWorkSubscriber::CONSOLE_TERMINATE]],
-                [[new Event(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_RECEIVED], [new Event(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_HANDLED]],
-                [[new Event(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_RECEIVED], [new Event(), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_FAILED]],
+                [[new WorkerMessageReceivedEvent($envelope, 'async'), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_RECEIVED], [new WorkerMessageHandledEvent($envelope, 'async'), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_HANDLED]],
+                [[new WorkerMessageReceivedEvent($envelope, 'async'), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_RECEIVED], [new WorkerMessageFailedEvent($envelope, 'async', new RuntimeException('handler failed')), WorkflowUnitOfWorkSubscriber::MESSENGER_WORKER_MESSAGE_FAILED]],
             ] as $round => [$start, $end]) {
                 $dispatcher->dispatch(...$start);
                 $loaded = $repository->findOneBySlug('purchase_order_flow');
