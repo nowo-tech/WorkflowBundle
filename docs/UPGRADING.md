@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.5.1](#to-251)
 - [To 2.5.0](#to-250)
   - [Schema (required)](#schema-required)
   - [Conditions: `in` is a keyword](#conditions-in-is-a-keyword)
@@ -110,6 +111,14 @@
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
 
 ## Unreleased
+
+## To 2.5.1
+
+From **2.5.0**:
+
+```bash
+composer update nowo-tech/workflow-bundle
+```
 
 ## To 2.5.0
 

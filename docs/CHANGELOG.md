@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.5.1] - 2026-12-17](#251---2026-12-17)
 - [[2.5.0] - 2026-12-16](#250---2026-12-16)
 - [[2.4.0] - 2026-12-15](#240---2026-12-15)
 - [[2.3.1] - 2026-12-13](#231---2026-12-13)
@@ -71,9 +72,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-17
+
 ### Changed
 
 - `Timer\RunDueWorkflowTimersHandler` is registered through Messenger's autoconfiguration of `#[AsMessageHandler]` instead of a manual `messenger.message_handler` tag (REQ-SF-003); behaviour is unchanged: the handler is registered only when symfony/messenger is installed (without it the definition is not autoconfigured, so hosts without Messenger still compile). `docs/USAGE.md` documents the failure transport and retry policy of the `RunDueWorkflowTimers` message (REQ-MSG-001).
+
+[2.5.1]: https://github.com/nowo-tech/WorkflowBundle/releases/tag/v2.5.1
 
 ## [2.5.0] - 2026-12-16
 
