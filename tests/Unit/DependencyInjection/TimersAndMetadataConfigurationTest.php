@@ -22,6 +22,7 @@ use ReflectionClass;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 use function array_fill_keys;
 use function array_map;
@@ -112,12 +113,28 @@ final class TimersAndMetadataConfigurationTest extends TestCase
     }
 
     /**
+     * Audit ZMC-M1: without symfony/messenger the handler is not autoconfigured, so FrameworkBundle's autoconfiguration of
+     * #[AsMessageHandler] never loads the missing attribute class (the container compiles, as in 2.5.0).
+     */
+    #[Test]
+    public function theHandlerIsAutoconfiguredOnlyWhenMessengerIsInstalled(): void
+    {
+        $config = ['timers' => ['enabled' => true, 'subject_loader' => 'app.loader'], 'tenancy' => ['tenant_resolver' => 'app.t', 'subject_reference_resolver' => 'app.r', 'ui' => ['tenant_resolver' => 'app.t', 'action_checker' => 'app.t']]];
+
+        $without = $this->load($config, 'App\\Missing\\AsMessageHandler')->getDefinition(RunDueWorkflowTimersHandler::class);
+        self::assertFalse($without->isAutoconfigured());
+        self::assertFalse($without->hasTag('messenger.message_handler'));
+
+        self::assertTrue($this->load($config, AsMessageHandler::class)->getDefinition(RunDueWorkflowTimersHandler::class)->isAutoconfigured());
+    }
+
+    /**
      * @param array<string, mixed> $config
      */
-    private function load(array $config): ContainerBuilder
+    private function load(array $config, string $messageHandlerAttribute = AsMessageHandler::class): ContainerBuilder
     {
         $container = new ContainerBuilder();
-        $container->registerExtension(new NowoWorkflowExtension());
+        $container->registerExtension(new NowoWorkflowExtension(messageHandlerAttribute: $messageHandlerAttribute));
         $container->getExtension('nowo_workflow')->load([$config], $container);
 
         return $container;

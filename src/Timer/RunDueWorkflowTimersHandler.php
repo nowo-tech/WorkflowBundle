@@ -12,8 +12,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 /**
- * Handles {@see RunDueWorkflowTimers} (since 2.5; registered by the autoconfigured `#[AsMessageHandler]` attribute, which is inert unless Messenger
- * is installed). Safe on several consumers at once: each due timer is leased to one of them.
+ * Handles {@see RunDueWorkflowTimers} (since 2.5; registered by the autoconfigured `#[AsMessageHandler]` attribute, only when
+ * symfony/messenger is installed). Safe on several consumers at once: each due timer is leased to one of them.
  *
  * Route the message to an asynchronous transport: the runner flushes and commits the subjects' entity managers, which
  * inside a request would also write the request's own pending changes. Handled while a request is on the stack (a

@@ -63,6 +63,7 @@ use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 use function array_key_exists;
 use function class_exists;
@@ -99,9 +100,11 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
 
     /**
      * @param string $instanceSettingsInterface InstanceSettings interface to probe (tests pass another one)
+     * @param string $messageHandlerAttribute Messenger's AsMessageHandler attribute to probe (tests pass another one)
      */
     public function __construct(
         private readonly string $instanceSettingsInterface = InstanceSettingsInterface::class,
+        private readonly string $messageHandlerAttribute = AsMessageHandler::class,
     ) {
     }
 
@@ -549,11 +552,12 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
                 $timers['max_attempts'],
             ]);
         $container->setAlias(WorkflowTimersInterface::class, WorkflowTimerRunner::class);
-        // Used only when Messenger is installed: the handler carries #[AsMessageHandler], which Messenger's autoconfiguration
-        // turns into the `messenger.message_handler` tag (the attribute is inert, and the class loads, without Messenger).
+        // Registered as a message handler only when symfony/messenger is installed: the handler carries #[AsMessageHandler],
+        // which Messenger's autoconfiguration turns into the `messenger.message_handler` tag. Without Messenger the
+        // definition is not autoconfigured (FrameworkBundle would otherwise fail on the missing attribute class).
         $container->register(RunDueWorkflowTimersHandler::class, RunDueWorkflowTimersHandler::class)
             ->setArguments([new Reference(WorkflowTimersInterface::class), new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE), $logger])
-            ->setAutoconfigured(true);
+            ->setAutoconfigured(class_exists($this->messageHandlerAttribute));
     }
 
     /**
