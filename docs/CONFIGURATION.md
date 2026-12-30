@@ -90,7 +90,7 @@ nowo_workflow:
 | `audit.enabled` | `null` | Since 1.15. `WorkflowTransitionAppliedEvent` after the commit of each applied transition (DBAL 4 middleware on the connections of the definitions' manager and of the default manager). `null` = on with tenancy, off without. |
 | `security.access_roles` | `ROLE_ADMIN` | User must have **at least one** role. An empty list is **rejected** unless `security.access_checker` is set (your checker decides) or `security.allow_unauthenticated: true` (dev/demo only). |
 | `security.access_checker` | `null` | Optional service id implementing `WorkflowUiAccessPolicyInterface` (1.14). A service that does not implement it fails the build, and so does a class that still implements the request-based `WorkflowUiAccessCheckerInterface` (removed in 2.0). |
-| `security.allow_unauthenticated` | `false` | **DEV/DEMO only.** When `false` (default), SecurityBundle (`security.authorization_checker`) is required. Never `true` in production. |
+| `security.allow_unauthenticated` | `false` | **DEV/DEMO only.** When `false` (default), SecurityBundle (`security.authorization_checker`) is required. Never `true` in production. Literal `true` or `false`, or a `%parameter%` that holds one: it is read while the container is built, so `%env(bool:NAME)%` is refused. Use `when@dev` or `config/packages/dev/` to set it per environment. |
 
 Shipped translation catalogs: `en`, `es`, `fr`, `it`, `de`, `nl`, `pt`. Add `de`, `nl`, or `pt` to `web_ui.locales` to expose them.
 

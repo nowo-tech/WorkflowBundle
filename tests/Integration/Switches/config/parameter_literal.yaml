@@ -1,0 +1,10 @@
+parameters:
+    app.open: false
+
+nowo_workflow:
+    security:
+        allow_unauthenticated: '%app.open%'
+
+when@on:
+    parameters:
+        app.open: true

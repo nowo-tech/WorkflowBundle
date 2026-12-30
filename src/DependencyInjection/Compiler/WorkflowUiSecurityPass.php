@@ -74,7 +74,7 @@ final class WorkflowUiSecurityPass implements CompilerPassInterface
         // Security wiring is never skipped: with enabled: false the UI routes answer 404
         // (WorkflowUiAccessSubscriber) and the checker still fails closed.
         $enabled              = !$container->hasParameter('nowo_workflow.enabled') || (bool) $container->getParameter('nowo_workflow.enabled');
-        $allowUnauthenticated = (bool) $container->getParameter('nowo_workflow.security.allow_unauthenticated');
+        $allowUnauthenticated = $container->getParameter('nowo_workflow.security.allow_unauthenticated') === true;
         $hasSecurity          = $container->has('security.authorization_checker');
         $accessCheckerId      = $container->getParameter('nowo_workflow.security.access_checker');
         $hostPolicyAlias      = $this->isHostPolicyAlias($container);
