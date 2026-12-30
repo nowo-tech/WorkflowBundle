@@ -14,6 +14,7 @@ Everything here is **opt-in**: without `nowo_workflow.tenancy.tenant_resolver` t
 - [Versions](#versions)
 - [Retiring a clone](#retiring-a-clone)
 - [Locked clones](#locked-clones)
+  - [Per-workflow lock (2.5)](#per-workflow-lock-25)
 - [Translatable labels](#translatable-labels)
 - [Runtime](#runtime)
 - [Embeddable UI](#embeddable-ui)

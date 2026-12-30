@@ -123,3 +123,7 @@ Tests summary: PHPUnit unit and integration suites (`tests/Unit`, `tests/Integra
 make test
 make test-coverage
 ```
+
+## License
+
+The MIT License (MIT). See [LICENSE](LICENSE).
