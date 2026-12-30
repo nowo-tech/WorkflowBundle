@@ -30,11 +30,14 @@ Per SDD US-01–US-05: DB-backed definitions, CRUD UI with flow diagram, context
 
 ### Registry & runtime
 
-- **FR-WF-001–006**: CRUD controller, `DatabaseWorkflowRegistry`, `WorkflowResolver`, `WorkflowApplicator`, `WorkflowDefinitionBuilder`, `WorkflowGraphPresenter`. `SubjectClass` matches definitions against runtime subjects (Doctrine proxies, subclasses) for `WorkflowResolver` (FR-WF-003).
+- **FR-WF-001–006**: CRUD controller (FR-WF-001), `DatabaseWorkflowRegistry` (FR-WF-002), `WorkflowResolver` (FR-WF-003), `WorkflowApplicator` (FR-WF-004), `WorkflowDefinitionBuilder` (FR-WF-005), `WorkflowGraphPresenter` (FR-WF-006). `SubjectClass` matches definitions against runtime subjects (Doctrine proxies, subclasses) for `WorkflowResolver` (FR-WF-003).
 - **FR-WF-007**: FrankenPHP / long-running worker safety (kernel not reset between requests): `DatabaseWorkflowRegistry` memoizes built workflows only for the current main request and implements `ResetInterface`; `DatabaseMetadataStore` snapshots labels (no entity retained); `ClosedEntityManagerResetter` reopens a closed EM after failed flushes in `WorkflowApplicator` and the CRUD controller. See [`docs/FRANKENPHP-WORKER-AUDIT.md`](../../docs/FRANKENPHP-WORKER-AUDIT.md).
 - **FR-ENTITY-001**: Entities for definition, places, transitions, match rules.
 - **FR-MDL-001**: `WorkflowType` enum; `CssFramework` / `IconSet` UI enums; `WorkflowContext` model.
 - **FR-API-001**: Registry/resolver contracts for host apps.
+- **FR-REPO-002**: `WorkflowDefinitionRepository` (Doctrine) stores definitions and serves the reads of the editor, the resolver and the versioning services: lookup by slug, tenant scope and version, enabled candidates by subject class, paginated listings and the insert of the next version (FR-VER-005).
+- **FR-MDL-002**: `WorkflowContext` is the lookup context of a resolution: an optional subject class and string parameters; numbers and `Stringable` values are cast, booleans become `true` / `false`, null values are dropped and other values are rejected.
+- **FR-ERR-001**: `WorkflowNotFoundException` (unknown or disabled slug, or no definition matching a context) and `WorkflowAmbiguousMatchException` (several definitions match a context with equal rank).
 
 ### Admin UI & forms
 
@@ -42,17 +45,23 @@ Per SDD US-01–US-05: DB-backed definitions, CRUD UI with flow diagram, context
 - **FR-VIEW-007**: Workflow editor/show templates and flow diagram partial; pages extend `@NowoWorkflowBundle/base.html.twig` with `nowo_ui_*` blocks and `{{ parent() }}` asset stacking.
 - **FR-UI-001**: Configurable `ui.layout_template`, `ui.css_framework` (`bootstrap5`, `tailwind`, `foundation`, `custom`, …), `ui.icon_set`; framework CDN partials; semantic `nowo-ui-*` classes (UiKit macros).
 - **FR-I18N-001 / FR-I18N-002**: Locale switcher controller and `LocaleManager`.
+- **FR-I18N-004**: UI messages ship in the `NowoWorkflowBundle` domain in `de`, `en`, `es`, `fr`, `it`, `nl` and `pt`.
 - **FR-SEC-007**: Private-by-default UI access via `security.access_roles` / optional `access_checker` / `allow_unauthenticated` (demo only); `WorkflowUiSecurityPass` + `RoleBasedWorkflowUiAccessChecker` / `AllowAllWorkflowUiAccessChecker`. Default alias `DenyAllWorkflowUiAccessChecker` is fail-closed.
 - **FR-SEC-008**: With `web_ui.enabled: true` the container refuses to compile without CSRF protection (`security.csrf.token_manager`, form CSRF extension enabled) — `CsrfProtectionPass`, fail closed.
 - **FR-UI-002**: `WorkflowPageFactory` builds the UiKit view models of the admin pages (REQ-UI-003); the edit page is a UiKit settings page with one tab per section (general, match rules, places, transitions).
 - **FR-UI-003**: `Resources/public/js/nowo-workflow.js` / `css/nowo-workflow.css` — admin UI behaviour and styles without framework JS, inline handlers or `confirm()` (CSP-safe).
 - **FR-UI-004**: Vendored Tom Select 2.4.3 (`Resources/public/vendor/tom-select/`, with its LICENSE) for the searchable from/to place selects; optional at runtime (native `<select multiple>` fallback), never loaded from a CDN.
+- **FR-DASH-001**: `DashboardController` renders the UI dashboard: definition counters and the first page of definitions.
+- **FR-VIEW-003**: `dashboard/index.html.twig` extends the UiKit `page/dashboard` scaffold: header, KPI tiles and the definitions card with an empty state and a link to the full list.
+- **FR-EVT-001**: Request subscribers of the UI: `WorkflowUiAccessSubscriber` answers 404 when the UI is disabled and 403 when the access policy denies (no policy means deny); `LocaleSubscriber` applies the stored UI locale to Workflow UI requests only.
 - **FR-VIEW-008**: Flow diagram: `WorkflowGraphLayout` computes a layered (Sugiyama-style) layout; place / transition dialogs use the UiKit `dialog` partial.
 - **FR-VIEW-009** (2.3, lazy dialogs): the show page prints ONE empty UiKit `remote_form_dialog` (`_flow_dialogs.html.twig`) instead of one dialog per place and transition. Each state and transition of the diagram is a link to its own page (`nowo_workflow_definition_place` / `_transition`, `GET /{id}/places/{index}` and `/{id}/transitions/{index}`) that answers the fragment (`_flow_place` / `_flow_transition`) for `X-Nowo-Dialog: 1` and the full page (`flow_detail.html.twig`, template key `flow_detail`, UiKit `page/show`) otherwise, with exactly the show page's tenant scope and `View` access decision; an unknown index is a 404. `WorkflowGraphPresenter::present()` carries `definitionId` for the links.
 
 ### Infrastructure
 
 - **FR-BUNDLE-001 / FR-CFG-001 / FR-CFG-002**: Bundle, table prefix config, extension (`nowo_workflow` tree including `ui.*` and `security.*`).
+- **FR-DI-001**: `Resources/config/services.yaml` registers the bundle services; `Resources/config/routes.yaml` imports the dashboard, definition and locale controllers under `nowo_workflow.web_ui.path_prefix`.
+- **FR-DI-002**: `TwigPathsPass` registers the `NowoWorkflowBundle` Twig namespace, with `templates/bundles/NowoWorkflowBundle/` of the application searched first when it exists.
 - **FR-DB-001 / FR-DB-002**: Table prefix subscriber and metadata store.
 - **FR-DB-003**: `ClosedEntityManagerResetter` for worker-safe recovery after a failed Doctrine flush.
 - **FR-CLI-002 / FR-CLI-003**: Demo seed and schema sync commands.
