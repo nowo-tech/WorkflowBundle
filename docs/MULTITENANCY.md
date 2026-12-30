@@ -1,6 +1,6 @@
 # Multitenant workflows (1.15)
 
-Organization-scoped workflow definitions for hosts such as Beacon: each organization runs its own version of a
+Organization-scoped workflow definitions for a host application: each organization runs its own version of a
 workflow (leave approval, working-time corrections, access requests…), customized from a global template, edited in an
 embeddable UI under the organization's settings, with per-transition guards configured by the organization's admins
 and an audit event per applied transition.
@@ -24,7 +24,7 @@ Everything here is **opt-in**: without `nowo_workflow.tenancy.tenant_resolver` t
 - [Worker mode](#worker-mode)
 - [Standard Symfony host](#standard-symfony-host)
 - [DDD / hexagonal host](#ddd--hexagonal-host)
-- [Beacon example: leave approval](#beacon-example-leave-approval)
+- [Host application example: leave approval](#host-application-example-leave-approval)
 - [Without tenancy](#without-tenancy)
 - [Owner decisions (2026-11-12)](#owner-decisions-2026-11-12)
 - [Security notes](#security-notes)
@@ -428,7 +428,7 @@ One class can implement every port. Update the schema (`doctrine:migrations:diff
   PHP subject).
 - Forward `WorkflowTransitionAppliedEvent` to your audit log from a listener (it is already after the commit).
 
-## Beacon example: leave approval
+## Host application example: leave approval
 
 Spec 204: an employee asks for leave; short leave is approved automatically, longer leave needs a manager of the
 employee's organization.
