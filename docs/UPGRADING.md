@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 2.5.2](#to-252)
 - [To 2.5.1](#to-251)
 - [To 2.5.0](#to-250)
   - [Schema (required)](#schema-required)
@@ -111,6 +112,14 @@
   - [Twig-CS-Fixer (maintainers)](#twig-cs-fixer-maintainers)
 
 ## Unreleased
+
+## To 2.5.2
+
+From **2.5.1**:
+
+```bash
+composer update nowo-tech/workflow-bundle
+```
 
 From **2.5.1**. No database schema change. Nothing to do when the options below are unset, literals or a `%parameter%` that
 holds a literal.

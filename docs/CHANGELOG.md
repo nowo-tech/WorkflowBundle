@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[2.5.2] - 2026-12-31](#252---2026-12-31)
 - [[2.5.1] - 2026-12-17](#251---2026-12-17)
 - [[2.5.0] - 2026-12-16](#250---2026-12-16)
 - [[2.4.0] - 2026-12-15](#240---2026-12-15)
@@ -72,11 +73,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-12-31
+
 ### Fixed
 
 - **`security.allow_unauthenticated` takes a literal value.** It is read while the container is built, so the value of an
   environment variable (`%env(bool:NAME)%`) was not taken into account. The build now stops with a message that names the
-  option. A literal, or a `%parameter%` that holds a literal, works as before. See [UPGRADING](UPGRADING.md#unreleased).
+  option. A literal, or a `%parameter%` that holds a literal, works as before. See [UPGRADING](UPGRADING.md#to-252).
+
+[2.5.2]: https://github.com/nowo-tech/WorkflowBundle/releases/tag/v2.5.2
 
 ## [2.5.1] - 2026-12-17
 
