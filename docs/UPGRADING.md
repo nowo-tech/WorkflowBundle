@@ -112,6 +112,25 @@
 
 ## Unreleased
 
+From **2.5.1**. No database schema change. Nothing to do when the options below are unset, literals or a `%parameter%` that
+holds a literal.
+
+**`security.allow_unauthenticated` as an environment variable** (`%env(bool:NAME)%`), directly or through a parameter: the
+build now stops with `"nowo_workflow.security.allow_unauthenticated" must be a literal true or false`. The option counted as
+`true` whatever the variable said: the workflow pages did not ask your roles. A `security.access_checker` of your own was used
+as configured.
+Remove the option, or write the value in the environment that needs it:
+
+```yaml
+when@dev:
+    nowo_workflow:
+        security:
+            allow_unauthenticated: true # local demos only
+```
+
+**Users without the right role get 403 from the workflow pages from now on. Check the definitions for changes you do not
+know.** Clear and warm up the cache of each environment before you deploy.
+
 ## To 2.5.1
 
 From **2.5.0**:

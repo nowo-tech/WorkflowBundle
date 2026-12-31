@@ -73,6 +73,7 @@ use function is_array;
 use function is_bool;
 use function is_string;
 use function method_exists;
+use function sprintf;
 
 /**
  * Loads bundle services and exposes configuration as container parameters.
@@ -305,7 +306,8 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
         $loader->load('services.yaml');
 
         $config = $this->processConfiguration(new Configuration(), $configs);
-        $webUi  = $config['web_ui'];
+        self::assertLiteralBoolean('security.allow_unauthenticated', $config['security']['allow_unauthenticated']);
+        $webUi = $config['web_ui'];
 
         $container->setParameter(Configuration::ALIAS . '.enabled', $webUi['enabled']);
         $container->setParameter(Configuration::ALIAS . '.connection', $config['connection']);
@@ -337,6 +339,17 @@ final class NowoWorkflowExtension extends Extension implements PrependExtensionI
         $container->setParameter(Configuration::ALIAS . '.security.access_roles', $config['security']['access_roles']);
         $container->setParameter(Configuration::ALIAS . '.security.access_checker', $config['security']['access_checker']);
         $container->setParameter(Configuration::ALIAS . '.security.allow_unauthenticated', $config['security']['allow_unauthenticated']);
+    }
+
+    /**
+     * Options that decide what the container holds: an environment variable is a placeholder string here, so its value is
+     * not known.
+     */
+    private static function assertLiteralBoolean(string $path, mixed $value): void
+    {
+        if (!is_bool($value)) {
+            throw new InvalidConfigurationException(sprintf('"%s.%s" must be a literal true or false (or a %%parameter%% that holds one): it is read while the container is built, so an environment variable such as "%%env(bool:NAME)%%" cannot change it. To set it per environment, use when@<env> or config/packages/<env>/.', Configuration::ALIAS, $path));
+        }
     }
 
     /**
